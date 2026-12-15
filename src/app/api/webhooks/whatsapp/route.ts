@@ -1,0 +1,46 @@
+// Webhook oficial do WhatsApp Business Platform (Cloud API).
+import { NextResponse, type NextRequest } from "next/server";
+import { prisma } from "@/lib/db";
+import { orgByVerifyToken, verifyWebhookSignature } from "@/lib/whatsapp";
+import { processWebhookPayload, payloadNumberIds, type WaPayload } from "@/lib/conversations";
+import { logIntegration } from "@/lib/integrations";
+import { registerHandlers } from "@/lib/worker";
+import { runDueJobs } from "@/lib/jobs";
+
+/** Handshake de verificação (hub.challenge). */
+export async function GET(req: NextRequest) {
+  const p = req.nextUrl.searchParams;
+  if (p.get("hub.mode") !== "subscribe") return new NextResponse("Bad request", { status: 400 });
+  const org = await orgByVerifyToken(p.get("hub.verify_token") ?? "");
+  if (!org) return new NextResponse("Forbidden", { status: 403 });
+  await logIntegration(org, "WHATSAPP", "info", "Webhook verificado pela Meta");
+  return new NextResponse(p.get("hub.challenge") ?? "", { status: 200, headers: { "Content-Type": "text/plain" } });
+}
+
+export async function POST(req: NextRequest) {
+  const raw = await req.text();
+  let payload: WaPayload;
+  try { payload = JSON.parse(raw); } catch { return new NextResponse("Bad request", { status: 400 }); }
+
+  // Descobre a empresa pelo(s) número(s) do payload e valida a assinatura com o App Secret dela.
+  const numbers = await prisma.whatsAppNumber.findMany({ where: { phoneNumberId: { in: payloadNumberIds(payload) } }, select: { organizationId: true } });
+  const orgs = [...new Set(numbers.map((n) => n.organizationId))];
+  if (!orgs.length) return NextResponse.json({ ok: true, ignored: "número não cadastrado" }); // 200 para a Meta não reenviar indefinidamente
+  const signature = req.headers.get("x-hub-signature-256");
+  for (const org of orgs) {
+    if (!(await verifyWebhookSignature(org, raw, signature))) {
+      await logIntegration(org, "WHATSAPP", "error", "Webhook com assinatura inválida rejeitado");
+      return new NextResponse("Invalid signature", { status: 401 });
+    }
+  }
+  try {
+    const stats = await processWebhookPayload(payload);
+    // Responde rápido; a IA roda pela fila. Processa um pequeno lote agora para reduzir a latência.
+    registerHandlers();
+    runDueJobs(5).catch((e) => console.error("jobs", e));
+    return NextResponse.json({ ok: true, ...stats });
+  } catch (e) {
+    for (const org of orgs) await logIntegration(org, "WHATSAPP", "error", "Falha ao processar webhook", { error: (e as Error).message });
+    return new NextResponse("Error", { status: 500 }); // Meta reenvia; o processamento é idempotente
+  }
+}

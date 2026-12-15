@@ -1,0 +1,16 @@
+import { NextResponse, type NextRequest } from "next/server";
+
+// Barreira inicial: sem cookie de sessão → login. A validação real da sessão é feita no servidor (lib/auth).
+export function middleware(req: NextRequest) {
+  const { pathname } = req.nextUrl;
+  if (pathname.startsWith("/login") || pathname.startsWith("/api/") || pathname.startsWith("/_next") || pathname === "/favicon.ico") {
+    return NextResponse.next();
+  }
+  if (!req.cookies.get("se_session")) return NextResponse.redirect(new URL("/login", req.url));
+  const res = NextResponse.next();
+  res.headers.set("X-Frame-Options", "DENY");
+  res.headers.set("X-Content-Type-Options", "nosniff");
+  res.headers.set("Referrer-Policy", "same-origin");
+  return res;
+}
+export const config = { matcher: ["/((?!_next/static|_next/image).*)"] };

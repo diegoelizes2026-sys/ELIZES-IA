@@ -1,0 +1,811 @@
+// SEU ELIZES IA — modelo de dados (multiempresa: Organization → Unit)
+// Todos os horários são armazenados em UTC (timestamptz). O fuso de cada unidade
+// fica em Unit.timezone (padrão America/Fortaleza).
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  ADMIN
+  GERENTE
+  RECEPCAO
+  BARBEIRO
+}
+
+enum AppointmentStatus {
+  AGENDADO
+  CONFIRMADO
+  CONCLUIDO
+  CANCELADO
+  NAO_COMPARECEU
+}
+
+enum AppointmentSource {
+  PAINEL
+  IA
+  APPBARBER
+  IMPORTACAO
+  API
+}
+
+enum AgendaSource {
+  LOCAL
+  APPBARBER
+}
+
+enum TimeOffType {
+  FOLGA
+  FERIAS
+  BLOQUEIO
+}
+
+enum ConversationStatus {
+  NOVA
+  IA
+  AGUARDANDO_HUMANO
+  EM_ATENDIMENTO
+  FINALIZADA
+}
+
+enum MessageDirection {
+  IN
+  OUT
+}
+
+enum MessageAuthor {
+  CLIENTE
+  IA
+  USUARIO
+  SISTEMA
+}
+
+enum CampaignType {
+  SENTIMOS_SUA_FALTA
+  RECUPERACAO
+  PROMOCAO
+}
+
+enum CampaignStatus {
+  RASCUNHO
+  AGUARDANDO_APROVACAO
+  APROVADA
+  ENVIANDO
+  CONCLUIDA
+  CANCELADA
+}
+
+enum RecipientStatus {
+  PENDENTE
+  ENVIADA
+  FALHOU
+  RESPONDEU
+  AGENDOU
+  RETORNOU
+  IGNORADA
+}
+
+enum AutomationKind {
+  ANIVERSARIO
+  LEMBRETE_AGENDAMENTO
+  CONFIRMACAO_AGENDAMENTO
+  POS_ATENDIMENTO
+  AVALIACAO_GOOGLE
+  CLIENTE_AUSENTE
+  CLIENTE_INATIVO
+  CAMPANHA_RETORNO
+  CLIENTE_VIP
+  PROMOCAO
+}
+
+enum Provider {
+  WHATSAPP
+  APPBARBER
+  CLAUDE
+}
+
+enum JobStatus {
+  PENDENTE
+  EXECUTANDO
+  CONCLUIDO
+  FALHOU
+}
+
+model Organization {
+  id        String   @id @default(uuid()) @db.Uuid
+  name      String
+  slug      String   @unique
+  settings  Json     @default("{}")
+  createdAt DateTime @default(now()) @db.Timestamptz
+
+  units        Unit[]
+  users        User[]
+  clients      Client[]
+  integrations Integration[]
+  numbers      WhatsAppNumber[]
+  agents       Agent[]
+  tags         Tag[]
+  quickReplies QuickReply[]
+  flows        Flow[]
+  apiKeys      ApiKey[]
+  conversations Conversation[]
+  campaigns    Campaign[]
+  automations  Automation[]
+}
+
+model Unit {
+  id           String       @id @default(uuid()) @db.Uuid
+  organizationId String     @db.Uuid
+  organization Organization @relation(fields: [organizationId], references: [id])
+  kind         String       @default("BARBEARIA") // BARBEARIA | SALAO
+  name         String
+  slug         String
+  openingHours Json         @default("{}") // { "1": ["09:00","19:00"], ... } horário de funcionamento
+  address      String?
+  phone        String?
+  timezone     String       @default("America/Fortaleza")
+  enabled      Boolean      @default(false) // habilitada para IA/automações
+  isPilot      Boolean      @default(false)
+  agendaSource AgendaSource @default(LOCAL)
+  slotStepMin  Int          @default(15)
+  googleReviewUrl String?
+  settings     Json         @default("{}")
+  createdAt    DateTime     @default(now()) @db.Timestamptz
+  updatedAt    DateTime     @updatedAt @db.Timestamptz
+
+  professionals Professional[]
+  services      Service[]
+  clients       Client[]
+  appointments  Appointment[]
+  visits        Visit[]
+  conversations Conversation[]
+  campaigns     Campaign[]
+  automations   Automation[]
+  userUnits     UserUnit[]
+  numbers       WhatsAppNumber[]
+  agents        Agent[]
+  quickReplies  QuickReply[]
+  flows         Flow[]
+
+  @@unique([organizationId, slug])
+}
+
+model User {
+  id             String    @id @default(uuid()) @db.Uuid
+  organizationId String    @db.Uuid
+  organization   Organization @relation(fields: [organizationId], references: [id])
+  name           String
+  email          String    @unique
+  passwordHash   String
+  role           Role
+  active         Boolean   @default(true)
+  professionalId String?   @unique @db.Uuid
+  professional   Professional? @relation(fields: [professionalId], references: [id])
+  createdAt      DateTime  @default(now()) @db.Timestamptz
+  updatedAt      DateTime  @updatedAt @db.Timestamptz
+  lastLoginAt    DateTime? @db.Timestamptz
+
+  units          UserUnit[]
+  sessions       Session[]
+  auditLogs      AuditLog[]
+  assignedConversations Conversation[] @relation("AssignedUser")
+  messages       Message[]
+}
+
+/// Escopo de acesso: a quais unidades o usuário (não-admin) tem acesso.
+model UserUnit {
+  userId String @db.Uuid
+  unitId String @db.Uuid
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  unit   Unit   @relation(fields: [unitId], references: [id], onDelete: Cascade)
+
+  @@id([userId, unitId])
+}
+
+model Session {
+  id        String   @id // sha256 do token; o token em si fica só no cookie
+  userId    String   @db.Uuid
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expiresAt DateTime @db.Timestamptz
+  createdAt DateTime @default(now()) @db.Timestamptz
+  ip        String?
+  userAgent String?
+
+  @@index([userId])
+}
+
+model Professional {
+  id          String   @id @default(uuid()) @db.Uuid
+  unitId      String   @db.Uuid
+  unit        Unit     @relation(fields: [unitId], references: [id])
+  name        String
+  phone       String?
+  active      Boolean  @default(true)
+  commissionPct Decimal? @db.Decimal(5, 2)
+  appbarberId String?
+  createdAt   DateTime @default(now()) @db.Timestamptz
+  updatedAt   DateTime @updatedAt @db.Timestamptz
+
+  services     ProfessionalService[]
+  schedules    WorkSchedule[]
+  timeOffs     TimeOff[]
+  appointments Appointment[]
+  visits       Visit[]
+  user         User?
+  transfers    ProfessionalTransfer[]
+
+  @@unique([unitId, name])
+}
+
+model ProfessionalTransfer {
+  id             String       @id @default(uuid()) @db.Uuid
+  professionalId String       @db.Uuid
+  professional   Professional @relation(fields: [professionalId], references: [id])
+  fromUnitId     String       @db.Uuid
+  toUnitId       String       @db.Uuid
+  authorizedById String       @db.Uuid
+  reason         String?
+  createdAt      DateTime     @default(now()) @db.Timestamptz
+}
+
+model Service {
+  id          String   @id @default(uuid()) @db.Uuid
+  unitId      String   @db.Uuid
+  unit        Unit     @relation(fields: [unitId], references: [id])
+  name        String
+  durationMin Int
+  priceCents  Int
+  active      Boolean  @default(true)
+  appbarberId String?
+  createdAt   DateTime @default(now()) @db.Timestamptz
+  updatedAt   DateTime @updatedAt @db.Timestamptz
+
+  professionals ProfessionalService[]
+  appointments  Appointment[]
+  visits        Visit[]
+
+  @@unique([unitId, name])
+}
+
+model ProfessionalService {
+  professionalId String       @db.Uuid
+  serviceId      String       @db.Uuid
+  professional   Professional @relation(fields: [professionalId], references: [id], onDelete: Cascade)
+  service        Service      @relation(fields: [serviceId], references: [id], onDelete: Cascade)
+
+  @@id([professionalId, serviceId])
+}
+
+/// Jornada semanal. Minutos desde 00:00 no fuso da unidade.
+model WorkSchedule {
+  id             String       @id @default(uuid()) @db.Uuid
+  professionalId String       @db.Uuid
+  professional   Professional @relation(fields: [professionalId], references: [id], onDelete: Cascade)
+  weekday        Int // 0 = domingo ... 6 = sábado
+  startMin       Int
+  endMin         Int
+  breakStartMin  Int? // almoço / intervalo
+  breakEndMin    Int?
+
+  @@unique([professionalId, weekday])
+}
+
+/// Folgas, férias e bloqueios pontuais.
+model TimeOff {
+  id             String       @id @default(uuid()) @db.Uuid
+  professionalId String       @db.Uuid
+  professional   Professional @relation(fields: [professionalId], references: [id], onDelete: Cascade)
+  type           TimeOffType  @default(FOLGA)
+  startsAt       DateTime     @db.Timestamptz
+  endsAt         DateTime     @db.Timestamptz
+  reason         String?
+  createdAt      DateTime     @default(now()) @db.Timestamptz
+
+  @@index([professionalId, startsAt])
+}
+
+model Client {
+  id              String    @id @default(uuid()) @db.Uuid
+  organizationId  String    @db.Uuid
+  organization    Organization @relation(fields: [organizationId], references: [id])
+  unitId          String    @db.Uuid // unidade de referência
+  unit            Unit      @relation(fields: [unitId], references: [id])
+  name            String
+  phone           String // E.164 sem "+", ex.: 5585999998888
+  email           String?
+  birthDate       DateTime? @db.Date
+  vip             Boolean   @default(false)
+  notes           String?
+  consentWhatsapp Boolean   @default(false)
+  consentAt       DateTime? @db.Timestamptz
+  consentSource   String?
+  optOutAt        DateTime? @db.Timestamptz
+  appbarberId     String?
+  isTest          Boolean   @default(false) // dados fictícios do ambiente de testes
+  createdAt       DateTime  @default(now()) @db.Timestamptz
+  updatedAt       DateTime  @updatedAt @db.Timestamptz
+
+  appointments  Appointment[]
+  visits        Visit[]
+  conversations Conversation[]
+  recipients    CampaignRecipient[]
+
+  @@unique([organizationId, phone])
+  @@index([unitId])
+}
+
+model Appointment {
+  id             String            @id @default(uuid()) @db.Uuid
+  unitId         String            @db.Uuid
+  unit           Unit              @relation(fields: [unitId], references: [id])
+  clientId       String            @db.Uuid
+  client         Client            @relation(fields: [clientId], references: [id])
+  professionalId String            @db.Uuid
+  professional   Professional      @relation(fields: [professionalId], references: [id])
+  serviceId      String            @db.Uuid
+  service        Service           @relation(fields: [serviceId], references: [id])
+  startsAt       DateTime          @db.Timestamptz
+  endsAt         DateTime          @db.Timestamptz
+  status         AppointmentStatus @default(AGENDADO)
+  source         AppointmentSource @default(PAINEL)
+  estimatedCents Int // valor ESTIMADO (preço do serviço). Não é faturamento.
+  notes          String?
+  campaignId     String?           @db.Uuid
+  agentId        String?           @db.Uuid // agente de IA que criou
+  createdById    String?           @db.Uuid
+  cancelledAt    DateTime?         @db.Timestamptz
+  cancelReason   String?
+  confirmedAt    DateTime?         @db.Timestamptz
+  appbarberId    String?
+  createdAt      DateTime          @default(now()) @db.Timestamptz
+  updatedAt      DateTime          @updatedAt @db.Timestamptz
+
+  visit Visit?
+
+  @@index([unitId, startsAt])
+  @@index([professionalId, startsAt])
+  @@index([clientId])
+  // Restrição de exclusão (sem sobreposição por profissional) criada via SQL na migração.
+}
+
+/// Atendimento realizado e pago = faturamento confirmado.
+model Visit {
+  id             String       @id @default(uuid()) @db.Uuid
+  unitId         String       @db.Uuid
+  unit           Unit         @relation(fields: [unitId], references: [id])
+  clientId       String       @db.Uuid
+  client         Client       @relation(fields: [clientId], references: [id])
+  professionalId String?      @db.Uuid
+  professional   Professional? @relation(fields: [professionalId], references: [id])
+  serviceId      String?      @db.Uuid
+  service        Service?     @relation(fields: [serviceId], references: [id])
+  serviceName    String // guardado para histórico importado
+  appointmentId  String?      @unique @db.Uuid
+  appointment    Appointment? @relation(fields: [appointmentId], references: [id])
+  performedAt    DateTime     @db.Timestamptz
+  amountCents    Int // valor efetivamente recebido
+  paymentMethod  String?
+  recoveredCampaignId String? @db.Uuid // retorno atribuído a uma campanha
+  source         String       @default("PAINEL") // PAINEL | IMPORTACAO | APPBARBER
+  createdById    String?      @db.Uuid
+  createdAt      DateTime     @default(now()) @db.Timestamptz
+
+  @@index([clientId, performedAt])
+  @@index([unitId, performedAt])
+}
+
+model Conversation {
+  id             String             @id @default(uuid()) @db.Uuid
+  organizationId String             @db.Uuid
+  organization   Organization       @relation(fields: [organizationId], references: [id])
+  /// "<whatsappNumberId|none>:<telefone>" — uma conversa por número conectado e cliente
+  channelKey     String             @unique
+  phone          String
+  whatsappNumberId String?          @db.Uuid
+  whatsappNumber WhatsAppNumber?    @relation(fields: [whatsappNumberId], references: [id])
+  agentId        String?            @db.Uuid
+  agent          Agent?             @relation(fields: [agentId], references: [id])
+  clientId       String?            @db.Uuid
+  client         Client?            @relation(fields: [clientId], references: [id])
+  unitId         String?            @db.Uuid
+  unit           Unit?              @relation(fields: [unitId], references: [id])
+  status         ConversationStatus @default(NOVA)
+  humanControl   Boolean            @default(false) // true = IA não responde
+  assignedUserId String?            @db.Uuid
+  assignedUser   User?              @relation("AssignedUser", fields: [assignedUserId], references: [id])
+  handoffReason  String?
+  lastMessageAt  DateTime?          @db.Timestamptz
+  lastInboundAt  DateTime?          @db.Timestamptz // janela de 24h do WhatsApp
+  unread         Int                @default(0)
+  createdAt      DateTime           @default(now()) @db.Timestamptz
+  updatedAt      DateTime           @updatedAt @db.Timestamptz
+
+  messages Message[]
+  tags     ConversationTag[]
+  runs     AgentRun[]
+
+  @@index([status, lastMessageAt])
+  @@index([phone])
+}
+
+model Message {
+  id             String           @id @default(uuid()) @db.Uuid
+  conversationId String           @db.Uuid
+  conversation   Conversation     @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  direction      MessageDirection
+  author         MessageAuthor
+  userId         String?          @db.Uuid
+  user           User?            @relation(fields: [userId], references: [id])
+  agentId        String?          @db.Uuid
+  body           String
+  templateName   String?
+  waMessageId    String?          @unique
+  status         String           @default("registrada") // registrada | enviada | entregue | lida | falhou
+  error          String?
+  /// Chave anti-duplicidade para envios automáticos (lembrete, campanha...).
+  dedupeKey      String?          @unique
+  createdAt      DateTime         @default(now()) @db.Timestamptz
+
+  @@index([conversationId, createdAt])
+}
+
+model Campaign {
+  id              String         @id @default(uuid()) @db.Uuid
+  organizationId  String         @db.Uuid
+  organization    Organization   @relation(fields: [organizationId], references: [id])
+  name            String
+  type            CampaignType
+  unitId          String?        @db.Uuid
+  unit            Unit?          @relation(fields: [unitId], references: [id])
+  minDaysInactive Int
+  maxDaysInactive Int?
+  messageBody     String
+  waTemplateName  String? // modelo aprovado na Meta (obrigatório fora da janela de 24h)
+  waTemplateLang  String         @default("pt_BR")
+  discountPct     Int?
+  promoPriceCents Int?
+  validUntil      DateTime?      @db.Timestamptz
+  serviceIds      String[]       @default([])
+  status          CampaignStatus @default(RASCUNHO)
+  createdById     String         @db.Uuid
+  approvedById    String?        @db.Uuid
+  approvedAt      DateTime?      @db.Timestamptz
+  startedAt       DateTime?      @db.Timestamptz
+  finishedAt      DateTime?      @db.Timestamptz
+  createdAt       DateTime       @default(now()) @db.Timestamptz
+  updatedAt       DateTime       @updatedAt @db.Timestamptz
+
+  recipients CampaignRecipient[]
+}
+
+model CampaignRecipient {
+  id            String          @id @default(uuid()) @db.Uuid
+  campaignId    String          @db.Uuid
+  campaign      Campaign        @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  clientId      String          @db.Uuid
+  client        Client          @relation(fields: [clientId], references: [id])
+  status        RecipientStatus @default(PENDENTE)
+  personalizedBody String
+  daysInactive  Int
+  messageId     String?         @db.Uuid
+  error         String?
+  sentAt        DateTime?       @db.Timestamptz
+  respondedAt   DateTime?       @db.Timestamptz
+  appointmentId String?         @db.Uuid
+  returnedVisitId String?       @db.Uuid
+  recoveredCents Int            @default(0)
+  createdAt     DateTime        @default(now()) @db.Timestamptz
+
+  @@unique([campaignId, clientId])
+  @@index([clientId])
+}
+
+model Automation {
+  id             String         @id @default(uuid()) @db.Uuid
+  organizationId String         @db.Uuid
+  organization   Organization   @relation(fields: [organizationId], references: [id])
+  kind           AutomationKind
+  name           String
+  objective      String
+  audience       String // descrição do público
+  unitId         String?        @db.Uuid
+  unit           Unit?          @relation(fields: [unitId], references: [id])
+  messageBody    String
+  waTemplateName String?
+  waTemplateLang String         @default("pt_BR")
+  runAtTime      String         @default("10:00") // HH:MM no fuso da unidade
+  frequency      String         @default("DIARIA") // DIARIA | SEMANAL | A_CADA_HORA
+  params         Json           @default("{}")
+  active         Boolean        @default(false)
+  lastRunAt      DateTime?      @db.Timestamptz
+  createdAt      DateTime       @default(now()) @db.Timestamptz
+  updatedAt      DateTime       @updatedAt @db.Timestamptz
+
+  runs AutomationRun[]
+}
+
+model AutomationRun {
+  id           String     @id @default(uuid()) @db.Uuid
+  automationId String     @db.Uuid
+  automation   Automation @relation(fields: [automationId], references: [id], onDelete: Cascade)
+  startedAt    DateTime   @default(now()) @db.Timestamptz
+  finishedAt   DateTime?  @db.Timestamptz
+  eligible     Int        @default(0)
+  sent         Int        @default(0)
+  skipped      Int        @default(0)
+  failed       Int        @default(0)
+  log          String?
+}
+
+/// Configuração de integrações. Segredos ficam CRIPTOGRAFADOS (AES-256-GCM) em secretsEnc
+/// e nunca são enviados ao navegador.
+model Integration {
+  id          String    @id @default(uuid()) @db.Uuid
+  organizationId String @db.Uuid
+  organization Organization @relation(fields: [organizationId], references: [id])
+  provider    Provider
+  config      Json      @default("{}")
+  secretsEnc  String?
+  status      String    @default("NAO_CONFIGURADA") // NAO_CONFIGURADA | OK | ERRO
+  lastCheckAt DateTime? @db.Timestamptz
+  lastSyncAt  DateTime? @db.Timestamptz
+  lastError   String?
+  updatedAt   DateTime  @updatedAt @db.Timestamptz
+
+  @@unique([organizationId, provider])
+}
+
+model IntegrationLog {
+  id        String   @id @default(uuid()) @db.Uuid
+  organizationId String? @db.Uuid
+  whatsappNumberId String? @db.Uuid
+  provider  Provider
+  level     String // info | warn | error
+  message   String
+  details   Json?
+  createdAt DateTime @default(now()) @db.Timestamptz
+
+  @@index([provider, createdAt])
+}
+
+/// Quem fez o quê. actorType: USUARIO | IA | SISTEMA | WEBHOOK
+model AuditLog {
+  id        String   @id @default(uuid()) @db.Uuid
+  organizationId String? @db.Uuid
+  userId    String?  @db.Uuid
+  user      User?    @relation(fields: [userId], references: [id])
+  actorType String
+  action    String
+  entity    String
+  entityId  String?
+  unitId    String?  @db.Uuid
+  details   Json?
+  createdAt DateTime @default(now()) @db.Timestamptz
+
+  @@index([entity, entityId])
+  @@index([createdAt])
+}
+
+/// Fila de processamento assíncrono (mensagens, campanhas, automações, sincronização).
+model Job {
+  id        String    @id @default(uuid()) @db.Uuid
+  type      String
+  payload   Json
+  status    JobStatus @default(PENDENTE)
+  runAt     DateTime  @default(now()) @db.Timestamptz
+  attempts  Int       @default(0)
+  maxAttempts Int     @default(5)
+  lockedAt  DateTime? @db.Timestamptz
+  lastError String?
+  uniqueKey String?   @unique
+  createdAt DateTime  @default(now()) @db.Timestamptz
+  updatedAt DateTime  @updatedAt @db.Timestamptz
+
+  @@index([status, runAt])
+}
+
+/// Registro de relatórios exportados.
+model ReportExport {
+  id        String   @id @default(uuid()) @db.Uuid
+  userId    String   @db.Uuid
+  type      String
+  format    String
+  params    Json
+  createdAt DateTime @default(now()) @db.Timestamptz
+}
+
+/// Número de WhatsApp conectado pela Cloud API oficial (um ou mais por unidade).
+model WhatsAppNumber {
+  id             String       @id @default(uuid()) @db.Uuid
+  organizationId String       @db.Uuid
+  organization   Organization @relation(fields: [organizationId], references: [id])
+  unitId         String?      @db.Uuid
+  unit           Unit?        @relation(fields: [unitId], references: [id])
+  label          String
+  phoneNumberId  String       @unique // ID do número na Meta
+  wabaId         String
+  displayNumber  String?
+  verifiedName   String?
+  qualityRating  String?
+  tokenEnc       String? // token próprio (opcional); senão usa o token da organização
+  status         String       @default("PENDENTE") // PENDENTE | CONECTADO | ERRO | DESATIVADO
+  lastCheckAt    DateTime?    @db.Timestamptz
+  lastError      String?
+  active         Boolean      @default(true)
+  defaultAgentId String?      @db.Uuid
+  defaultAgent   Agent?       @relation("NumberDefaultAgent", fields: [defaultAgentId], references: [id])
+  createdAt      DateTime     @default(now()) @db.Timestamptz
+  updatedAt      DateTime     @updatedAt @db.Timestamptz
+
+  conversations Conversation[]
+}
+
+enum AgentKind {
+  ATENDIMENTO
+  AGENDAMENTO
+  RECUPERACAO
+  PERSONALIZADO
+}
+
+/// Agente de IA configurável (construtor de agentes).
+model Agent {
+  id               String       @id @default(uuid()) @db.Uuid
+  organizationId   String       @db.Uuid
+  organization     Organization @relation(fields: [organizationId], references: [id])
+  unitId           String?      @db.Uuid // null = todas as unidades
+  unit             Unit?        @relation(fields: [unitId], references: [id])
+  kind             AgentKind    @default(ATENDIMENTO)
+  name             String
+  description      String?
+  personality      String       @default("")
+  instructions     String       @default("")
+  objective        String       @default("")
+  welcomeMessage   String?
+  /// { "0": null, "1": ["08:00","20:00"], ... } — null/ausente = não atende no dia. Vazio = 24h.
+  businessHours    Json         @default("{}")
+  outOfHoursMessage String?
+  handoffRules     String       @default("")
+  handoffKeywords  String[]     @default([])
+  tools            String[]     @default([]) // ferramentas habilitadas
+  model            String       @default("claude-opus-5-5")
+  effort           String       @default("low")
+  active           Boolean      @default(false)
+  createdAt        DateTime     @default(now()) @db.Timestamptz
+  updatedAt        DateTime     @updatedAt @db.Timestamptz
+
+  knowledge     KnowledgeItem[]
+  runs          AgentRun[]
+  conversations Conversation[]
+  defaultFor    WhatsAppNumber[] @relation("NumberDefaultAgent")
+}
+
+/// Base de conhecimento do agente (textos fornecidos pela gestão).
+model KnowledgeItem {
+  id        String   @id @default(uuid()) @db.Uuid
+  agentId   String   @db.Uuid
+  agent     Agent    @relation(fields: [agentId], references: [id], onDelete: Cascade)
+  title     String
+  content   String
+  createdAt DateTime @default(now()) @db.Timestamptz
+  updatedAt DateTime @updatedAt @db.Timestamptz
+}
+
+/// Histórico de execução do agente (cada resposta gerada).
+model AgentRun {
+  id             String       @id @default(uuid()) @db.Uuid
+  agentId        String       @db.Uuid
+  agent          Agent        @relation(fields: [agentId], references: [id], onDelete: Cascade)
+  conversationId String?      @db.Uuid
+  conversation   Conversation? @relation(fields: [conversationId], references: [id], onDelete: SetNull)
+  trigger        String       @default("mensagem") // mensagem | fluxo | teste
+  startedAt      DateTime     @default(now()) @db.Timestamptz
+  finishedAt     DateTime?    @db.Timestamptz
+  toolCalls      Json         @default("[]")
+  inputTokens    Int          @default(0)
+  outputTokens   Int          @default(0)
+  outcome        String? // respondeu | transferiu | erro | ignorado
+  error          String?
+
+  @@index([agentId, startedAt])
+}
+
+model Tag {
+  id             String       @id @default(uuid()) @db.Uuid
+  organizationId String       @db.Uuid
+  organization   Organization @relation(fields: [organizationId], references: [id])
+  name           String
+  category       String       @default("Geral")
+  color          String       @default("orange")
+  conversations  ConversationTag[]
+
+  @@unique([organizationId, name])
+}
+
+model ConversationTag {
+  conversationId String       @db.Uuid
+  tagId          String       @db.Uuid
+  conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  tag            Tag          @relation(fields: [tagId], references: [id], onDelete: Cascade)
+  createdAt      DateTime     @default(now()) @db.Timestamptz
+
+  @@id([conversationId, tagId])
+}
+
+model QuickReply {
+  id             String       @id @default(uuid()) @db.Uuid
+  organizationId String       @db.Uuid
+  organization   Organization @relation(fields: [organizationId], references: [id])
+  unitId         String?      @db.Uuid
+  unit           Unit?        @relation(fields: [unitId], references: [id])
+  shortcut       String // ex.: /endereco
+  title          String
+  body           String
+  createdAt      DateTime     @default(now()) @db.Timestamptz
+
+  @@unique([organizationId, shortcut])
+}
+
+enum FlowTrigger {
+  NOVA_MENSAGEM
+  NOVO_CLIENTE
+  CLIENTE_SEM_RETORNO
+  AGENDAMENTO_CONFIRMADO
+  AGENDAMENTO_CANCELADO
+  CLIENTE_SEM_RESPOSTA
+}
+
+/// Automação visual: gatilho → lista ordenada de ações.
+model Flow {
+  id             String       @id @default(uuid()) @db.Uuid
+  organizationId String       @db.Uuid
+  organization   Organization @relation(fields: [organizationId], references: [id])
+  unitId         String?      @db.Uuid
+  unit           Unit?        @relation(fields: [unitId], references: [id])
+  name           String
+  trigger        FlowTrigger
+  /// ex.: { "dias": 30 } (sem retorno), { "horas": 24 } (sem resposta), { "contem": "preço" } (nova mensagem)
+  triggerConfig  Json         @default("{}")
+  /// [{ "type": "ENVIAR_MENSAGEM", "body": "...", "template": "..." }, { "type": "ADICIONAR_ETIQUETA", "tagId": "..." }, ...]
+  actions        Json         @default("[]")
+  active         Boolean      @default(false)
+  createdAt      DateTime     @default(now()) @db.Timestamptz
+  updatedAt      DateTime     @updatedAt @db.Timestamptz
+
+  runs FlowRun[]
+}
+
+model FlowRun {
+  id        String   @id @default(uuid()) @db.Uuid
+  flowId    String   @db.Uuid
+  flow      Flow     @relation(fields: [flowId], references: [id], onDelete: Cascade)
+  /// chave única do disparo (evita executar o mesmo gatilho duas vezes)
+  eventKey  String
+  clientId  String?  @db.Uuid
+  conversationId String? @db.Uuid
+  status    String   @default("ok") // ok | erro | parcial
+  log       Json     @default("[]")
+  createdAt DateTime @default(now()) @db.Timestamptz
+
+  @@unique([flowId, eventKey])
+  @@index([flowId, createdAt])
+}
+
+/// Chaves da API REST (guardadas como hash).
+model ApiKey {
+  id             String       @id @default(uuid()) @db.Uuid
+  organizationId String       @db.Uuid
+  organization   Organization @relation(fields: [organizationId], references: [id])
+  name           String
+  prefix         String
+  hash           String       @unique
+  scopes         String[]     @default([])
+  createdById    String       @db.Uuid
+  lastUsedAt     DateTime?    @db.Timestamptz
+  revokedAt      DateTime?    @db.Timestamptz
+  createdAt      DateTime     @default(now()) @db.Timestamptz
+}

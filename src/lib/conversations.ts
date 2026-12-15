@@ -1,0 +1,187 @@
+import type { Prisma, WhatsAppNumber } from "@prisma/client";
+import { prisma } from "./db";
+import { audit } from "./audit";
+import { normalizePhone } from "./phone";
+import { enqueueJob } from "./jobs";
+import { isOptOutMessage, sendWhatsApp, getOrCreateConversation, findClient } from "./whatsapp";
+import { formatTimeBR, formatDateBR } from "./time";
+import { logIntegration } from "./integrations";
+import { runFlows } from "./flows";
+
+export async function handoffToHuman(conversationId: string, reason: string) {
+  const c = await prisma.conversation.update({
+    where: { id: conversationId },
+    data: { status: "AGUARDANDO_HUMANO", humanControl: true, handoffReason: reason.slice(0, 500) },
+  });
+  await audit({ type: "IA" }, "conversa.transferir_humano", "Conversation", conversationId, { motivo: reason.slice(0, 500) }, c.unitId);
+}
+
+type WaInbound = {
+  from: string; id: string; timestamp?: string; type: string;
+  text?: { body: string }; button?: { text: string }; interactive?: { button_reply?: { title: string }; list_reply?: { title: string } };
+};
+type WaStatus = { id: string; status: string; errors?: { title?: string; message?: string }[] };
+export type WaPayload = { entry?: { changes?: { value?: { metadata?: { phone_number_id?: string }; messages?: WaInbound[]; statuses?: WaStatus[]; contacts?: { wa_id: string; profile?: { name?: string } }[] } }[] }[] };
+
+export function payloadNumberIds(payload: WaPayload) {
+  const ids = new Set<string>();
+  for (const e of payload.entry ?? []) for (const c of e.changes ?? []) if (c.value?.metadata?.phone_number_id) ids.add(c.value.metadata.phone_number_id);
+  return [...ids];
+}
+
+/** Processa o payload do webhook da Meta. Idempotente (waMessageId é único). */
+export async function processWebhookPayload(payload: WaPayload, now = new Date()) {
+  const stats = { messages: 0, statuses: 0, duplicates: 0, unknownNumber: 0 };
+  for (const entry of payload.entry ?? []) {
+    for (const change of entry.changes ?? []) {
+      const v = change.value ?? {};
+      for (const st of v.statuses ?? []) {
+        const map: Record<string, string> = { sent: "enviada", delivered: "entregue", read: "lida", failed: "falhou" };
+        const r = await prisma.message.updateMany({
+          where: { waMessageId: st.id },
+          data: { status: map[st.status] ?? st.status, error: st.errors?.map((e) => e.message ?? e.title).join("; ") || undefined },
+        });
+        if (r.count) stats.statuses++;
+      }
+      if (!v.messages?.length) continue;
+      const number = v.metadata?.phone_number_id ? await prisma.whatsAppNumber.findUnique({ where: { phoneNumberId: v.metadata.phone_number_id } }) : null;
+      if (!number) { stats.unknownNumber += v.messages.length; continue; }
+      for (const m of v.messages) {
+        if (await prisma.message.findUnique({ where: { waMessageId: m.id } })) { stats.duplicates++; continue; }
+        await handleInboundMessage({
+          number,
+          phone: normalizePhone(m.from) ?? m.from,
+          waMessageId: m.id,
+          body: m.text?.body ?? m.button?.text ?? m.interactive?.button_reply?.title ?? m.interactive?.list_reply?.title ?? `[mensagem do tipo ${m.type} — peça para o cliente escrever em texto]`,
+          profileName: v.contacts?.find((c) => c.wa_id === m.from)?.profile?.name,
+          at: m.timestamp ? new Date(Number(m.timestamp) * 1000) : now,
+        }, now);
+        stats.messages++;
+      }
+    }
+  }
+  return stats;
+}
+
+/** Agente responsável: o da conversa, o padrão do número, ou o agente ativo da unidade. */
+export async function resolveAgent(organizationId: string, conv: { agentId: string | null; unitId: string | null }, number: WhatsAppNumber | null) {
+  const ids = [conv.agentId, number?.defaultAgentId].filter(Boolean) as string[];
+  for (const id of ids) {
+    const a = await prisma.agent.findFirst({ where: { id, organizationId, active: true } });
+    if (a) return a;
+  }
+  return prisma.agent.findFirst({
+    where: { organizationId, active: true, kind: { in: ["ATENDIMENTO", "AGENDAMENTO"] }, OR: [{ unitId: conv.unitId ?? undefined }, { unitId: null }] },
+    orderBy: [{ unitId: { sort: "desc", nulls: "last" } }, { createdAt: "asc" }],
+  });
+}
+
+export async function handleInboundMessage(
+  m: { number: WhatsAppNumber; phone: string; waMessageId: string | null; body: string; profileName?: string; at: Date },
+  now = new Date(),
+) {
+  const organizationId = m.number.organizationId;
+  const client = await findClient(organizationId, m.phone);
+  const conv = await getOrCreateConversation({ organizationId, phone: client?.phone ?? m.phone, whatsappNumberId: m.number.id, clientId: client?.id, unitId: client?.unitId ?? m.number.unitId });
+  await prisma.message.create({
+    data: { conversationId: conv.id, direction: "IN", author: "CLIENTE", body: m.body.slice(0, 4000), waMessageId: m.waMessageId, status: "recebida", createdAt: m.at },
+  });
+  const reopened = conv.status === "FINALIZADA";
+  await prisma.conversation.update({
+    where: { id: conv.id },
+    data: {
+      lastInboundAt: m.at, lastMessageAt: m.at, unread: { increment: 1 },
+      ...(!conv.unitId && m.number.unitId ? { unitId: m.number.unitId } : {}),
+      ...(reopened ? { status: "NOVA", humanControl: false, assignedUserId: null, handoffReason: null } : {}),
+    },
+  });
+
+  if (client) {
+    await prisma.campaignRecipient.updateMany({
+      where: { clientId: client.id, status: "ENVIADA", sentAt: { gte: new Date(now.getTime() - 30 * 86400000) } },
+      data: { status: "RESPONDEU", respondedAt: now },
+    });
+  }
+
+  // Descadastramento — tratado pelo sistema, não depende da IA.
+  if (isOptOutMessage(m.body)) {
+    if (client) {
+      await prisma.client.update({ where: { id: client.id }, data: { optOutAt: now, consentWhatsapp: false } });
+      await audit({ type: "WEBHOOK" }, "cliente.descadastro", "Client", client.id, { via: "WhatsApp" }, client.unitId);
+    }
+    await sendWhatsApp({ organizationId, conversationId: conv.id, phone: conv.phone, body: "Pronto! Você não vai mais receber mensagens automáticas da Seu Elizes. Se quiser agendar, é só chamar por aqui. 💈", kind: "REPLY", author: "SISTEMA" }, now);
+    return { conversationId: conv.id, action: "opt_out" as const };
+  }
+
+  // Confirmação rápida de lembrete
+  if (client && /^\s*confirm(ar|o|ado)?\s*!?\s*$/i.test(m.body)) {
+    const appt = await prisma.appointment.findFirst({
+      where: { clientId: client.id, status: "AGENDADO", startsAt: { gt: now, lte: new Date(now.getTime() + 48 * 3600000) } },
+      include: { unit: true }, orderBy: { startsAt: "asc" },
+    });
+    if (appt) {
+      await prisma.appointment.update({ where: { id: appt.id }, data: { status: "CONFIRMADO", confirmedAt: now } });
+      await audit({ type: "WEBHOOK" }, "agendamento.confirmado", "Appointment", appt.id, { via: "WhatsApp" }, appt.unitId);
+      await enqueueJob("flow.event", { trigger: "AGENDAMENTO_CONFIRMADO", organizationId, unitId: appt.unitId, clientId: client.id, conversationId: conv.id, appointmentId: appt.id, eventKey: `${appt.id}:confirmado` }, { uniqueKey: `flow:conf:${appt.id}` });
+      await sendWhatsApp({ organizationId, conversationId: conv.id, phone: conv.phone, body: `Presença confirmada para ${formatDateBR(appt.startsAt, appt.unit.timezone)} às ${formatTimeBR(appt.startsAt, appt.unit.timezone)}. Até lá! 💈`, kind: "REPLY", author: "SISTEMA" }, now);
+      return { conversationId: conv.id, action: "confirmed" as const };
+    }
+  }
+
+  // Fluxos "Nova mensagem" (podem etiquetar, responder, acionar agente ou transferir).
+  const flow = await runFlows({
+    trigger: "NOVA_MENSAGEM", organizationId, unitId: conv.unitId ?? m.number.unitId, clientId: client?.id, conversationId: conv.id,
+    phone: conv.phone, text: m.body, profileName: m.profileName, eventKey: m.waMessageId ?? `${conv.id}:${m.at.getTime()}`,
+  }, now);
+  if (flow.agentTriggered) return { conversationId: conv.id, action: "ai" as const };
+
+  const fresh = await prisma.conversation.findUniqueOrThrow({ where: { id: conv.id } });
+  if (fresh.humanControl) return { conversationId: conv.id, action: "human" as const };
+
+  const agent = await resolveAgent(organizationId, fresh, m.number);
+  const unit = fresh.unitId ? await prisma.unit.findUnique({ where: { id: fresh.unitId } }) : null;
+  if (!agent || (unit && !unit.enabled)) {
+    await handoffToHuman(conv.id, !agent ? "Nenhum agente de IA ativo para este número/unidade." : "Unidade ainda não habilitada para atendimento automático.");
+    return { conversationId: conv.id, action: "human" as const };
+  }
+  if (fresh.agentId !== agent.id) await prisma.conversation.update({ where: { id: conv.id }, data: { agentId: agent.id } });
+  await enqueueJob("ai.reply", { conversationId: conv.id }, { runAt: new Date(now.getTime() + 2000), uniqueKey: m.waMessageId ? `ai:${m.waMessageId}` : undefined });
+  return { conversationId: conv.id, action: "ai" as const };
+}
+
+export async function assumeConversation(conversationId: string, userId: string) {
+  await prisma.conversation.update({ where: { id: conversationId }, data: { humanControl: true, assignedUserId: userId, status: "EM_ATENDIMENTO", unread: 0 } });
+  await audit({ type: "USUARIO", userId }, "conversa.assumir", "Conversation", conversationId);
+}
+
+export async function transferConversation(conversationId: string, fromUserId: string, toUserId: string | null) {
+  await prisma.conversation.update({
+    where: { id: conversationId },
+    data: { humanControl: true, assignedUserId: toUserId, status: toUserId ? "EM_ATENDIMENTO" : "AGUARDANDO_HUMANO" },
+  });
+  await audit({ type: "USUARIO", userId: fromUserId }, "conversa.transferir", "Conversation", conversationId, { para: toUserId ?? "fila" });
+}
+
+export async function releaseToAI(conversationId: string, userId: string, agentId?: string | null) {
+  await prisma.conversation.update({
+    where: { id: conversationId },
+    data: { humanControl: false, assignedUserId: null, status: "IA", handoffReason: null, ...(agentId ? { agentId } : {}) },
+  });
+  await audit({ type: "USUARIO", userId }, "conversa.devolver_ia", "Conversation", conversationId);
+}
+
+export async function finishConversation(conversationId: string, userId: string) {
+  await prisma.conversation.update({ where: { id: conversationId }, data: { status: "FINALIZADA", humanControl: false, assignedUserId: null, unread: 0 } });
+  await audit({ type: "USUARIO", userId }, "conversa.finalizar", "Conversation", conversationId);
+}
+
+export async function sendHumanMessage(conversationId: string, userId: string, body: string) {
+  const conv = await prisma.conversation.findUniqueOrThrow({ where: { id: conversationId } });
+  if (!conv.humanControl || conv.assignedUserId !== userId) {
+    throw new Error("Assuma a conversa antes de responder (evita respostas simultâneas com a IA).");
+  }
+  const r = await sendWhatsApp({ organizationId: conv.organizationId, conversationId: conv.id, phone: conv.phone, body, kind: "REPLY", author: "USUARIO", userId });
+  await audit({ type: "USUARIO", userId }, "conversa.mensagem", "Conversation", conversationId, { status: r.status } as Prisma.InputJsonValue, conv.unitId);
+  if (r.status !== "enviada") await logIntegration(conv.organizationId, "WHATSAPP", "warn", "Mensagem do atendente não enviada", { motivo: "reason" in r ? r.reason : r.status });
+  return r;
+}
