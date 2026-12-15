@@ -63,11 +63,8 @@ export async function saveAppBarberAction(_: ActionState, fd: FormData) {
     const user = await assertUser("integrations.manage");
     const baseUrl = str(fd, "baseUrl");
     if (baseUrl && !/^https:\/\//.test(baseUrl)) throw new Error("A URL deve usar HTTPS.");
-    const syncIntervalMin = Math.max(15, Number(str(fd, "syncIntervalMin")) || 60);
-    await saveIntegration(user.organizationId, "APPBARBER", {
-      baseUrl: baseUrl || undefined, healthPath: str(fd, "healthPath") || undefined, authHeader: str(fd, "authHeader") || undefined,
-      authPrefix: str(fd, "authPrefix") || undefined, syncIntervalMin,
-    }, { apiKey: str(fd, "apiKey"), username: str(fd, "username"), password: str(fd, "password") });
+    const syncIntervalMin = [0, 360, 720, 1440].includes(Number(str(fd, "syncIntervalMin"))) ? Number(str(fd, "syncIntervalMin")) : 0;
+    await saveIntegration(user.organizationId, "APPBARBER", { baseUrl: baseUrl || undefined, syncIntervalMin }, { apiKey: str(fd, "apiKey") });
     await audit({ type: "USUARIO", userId: user.id }, "integracao.appbarber.salvar", "Integration", "APPBARBER");
     return "Configuração do AppBarber salva.";
   }, "/integracoes");

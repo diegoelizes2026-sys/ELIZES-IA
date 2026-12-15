@@ -1,7 +1,7 @@
 import type Anthropic from "@anthropic-ai/sdk";
 import { prisma } from "../db";
 import {
-  BookingError, cancelAppointment, createAppointment, listAvailableSlots, professionalsForService, rescheduleAppointment,
+  BookingError, cancelAppointment, createAppointment, listAvailableSlots, listAppBarberSlots, professionalsForService, rescheduleAppointment,
 } from "../booking";
 import { AppBarberUnavailableError } from "../appbarber";
 import { handoffToHuman } from "../conversations";
@@ -124,11 +124,10 @@ export async function executeTool(name: string, rawInput: unknown, ctx: ToolCont
         const unit = await enabledUnit(ctx, s("unidade_id"));
         if (!unit || !UUID.test(s("servico_id"))) return fail("Unidade ou serviço inválido.");
         if (!isValidDateStr(s("data"))) return fail("Data inválida. Use AAAA-MM-DD.");
-        if (unit.agendaSource === "APPBARBER") {
-          return fail("A agenda desta unidade é controlada no AppBarber e a consulta pela integração ainda não está disponível. Transfira para um atendente.", false);
-        }
         const pid = input.profissional_id;
-        const res = await listAvailableSlots({ unitId: unit.id, serviceId: s("servico_id"), dateStr: s("data"), professionalId: typeof pid === "string" && pid ? pid : null, now });
+        const slotParams = { unitId: unit.id, serviceId: s("servico_id"), dateStr: s("data"), professionalId: typeof pid === "string" && pid ? pid : null, now };
+        // Unidade com agenda no AppBarber: horários reais consultados na API do AppBarber.
+        const res = unit.agendaSource === "APPBARBER" ? await listAppBarberSlots(slotParams) : await listAvailableSlots(slotParams);
         return {
           ok: true,
           data: {
@@ -268,7 +267,10 @@ export async function executeTool(name: string, rawInput: unknown, ctx: ToolCont
         return fail(`Ferramenta desconhecida: ${name}`);
     }
   } catch (e) {
-    if (e instanceof BookingError) return fail(e.message);
+    if (e instanceof BookingError) {
+      if (e.code.startsWith("APPBARBER")) { await handoffToHuman(ctx.conversationId, e.message); return fail(e.message, true); }
+      return fail(e.message);
+    }
     if (e instanceof AppBarberUnavailableError) {
       await handoffToHuman(ctx.conversationId, e.message);
       return fail(e.message, true);

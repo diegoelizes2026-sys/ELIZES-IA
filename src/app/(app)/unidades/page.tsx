@@ -30,9 +30,12 @@ export default async function UnidadesPage() {
                   <Field label="Antecedência (min)"><Input name="minLeadMin" type="number" defaultValue={s.minLeadMin ?? 30} /></Field>
                   <Field label="Agenda até (dias)"><Input name="maxDaysAhead" type="number" defaultValue={s.maxDaysAhead ?? 60} /></Field>
                 </div>
-                <Field label="Agenda oficial" hint="AppBarber só funcionará quando as operações da API forem implementadas.">
-                  <Select name="agendaSource" defaultValue={u.agendaSource}><option value="LOCAL">Agenda própria (SEU ELIZES IA)</option><option value="APPBARBER">AppBarber</option></Select>
-                </Field>
+                <div className="grid grid-cols-2 gap-2">
+                  <Field label="Agenda oficial" hint="AppBarber: a IA consulta e agenda direto no AppBarber.">
+                    <Select name="agendaSource" defaultValue={u.agendaSource}><option value="LOCAL">Agenda própria (SEU ELIZES IA)</option><option value="APPBARBER">AppBarber</option></Select>
+                  </Field>
+                  <Field label="Código no AppBarber" hint="establishment_code da unidade"><Input name="appbarberCode" inputMode="numeric" defaultValue={u.appbarberCode ?? ""} /></Field>
+                </div>
                 <label className="flex items-center gap-2 text-sm"><input type="checkbox" name="enabled" defaultChecked={u.enabled} className="accent-orange-500" /> Habilitar IA e automações nesta unidade</label>
               </ActionForm>
             </Card>

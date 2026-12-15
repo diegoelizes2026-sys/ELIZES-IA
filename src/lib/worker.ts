@@ -31,8 +31,8 @@ export async function tick(now = new Date()) {
   await enqueueJob("flows.scheduled", {}, { uniqueKey: `flows:${minuteKey.slice(0, 15)}` });
   for (const ab of await prisma.integration.findMany({ where: { provider: "APPBARBER" } })) {
     const cfg = (ab.config ?? {}) as AppBarberConfig;
-    if (!cfg.baseUrl) continue;
-    const slot = Math.floor(now.getTime() / ((cfg.syncIntervalMin ?? 60) * 60000));
+    if (!cfg.syncIntervalMin || cfg.syncIntervalMin <= 0) continue; // padrão: somente manual (requisições são cobradas)
+    const slot = Math.floor(now.getTime() / (cfg.syncIntervalMin * 60000));
     await enqueueJob("appbarber.sync", { organizationId: ab.organizationId }, { uniqueKey: `appbarber.sync:${ab.organizationId}:${slot}` });
   }
   return runDueJobs(25);

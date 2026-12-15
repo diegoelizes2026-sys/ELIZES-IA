@@ -8,14 +8,13 @@ export type WhatsAppConfig = { graphVersion?: string; appId?: string; configId?:
 export const DEFAULT_GRAPH_VERSION = "v27.0";
 export type WhatsAppSecrets = { accessToken?: string; appSecret?: string; verifyToken?: string };
 
+/** API de parceiros do AppBarber: base https://api.appbarber.com, chave no cabeçalho X-API-Key. */
 export type AppBarberConfig = {
   baseUrl?: string;
-  healthPath?: string;
-  authHeader?: string; // nome do cabeçalho da chave (ex.: Authorization, X-Api-Key)
-  authPrefix?: string; // ex.: "Bearer"
+  /** 0 = somente manual. Cada requisição é cobrada pelo AppBarber. */
   syncIntervalMin?: number;
 };
-export type AppBarberSecrets = { apiKey?: string; username?: string; password?: string };
+export type AppBarberSecrets = { apiKey?: string };
 export type AppBarberOperation =
   | "listClients" | "listProfessionals" | "listServices" | "listAppointments"
   | "availableSlots" | "createAppointment" | "cancelAppointment" | "clientHistory";

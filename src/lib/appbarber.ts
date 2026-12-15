@@ -1,44 +1,113 @@
 // ============================================================================
-// Integração AppBarber
-// ----------------------------------------------------------------------------
-// SITUAÇÃO: não encontramos documentação pública oficial da API do AppBarber.
-// Por isso NENHUM endpoint foi inventado. Este módulo:
-//   - guarda URL/credenciais (criptografadas) e testa a conexão de verdade
-//     (requisição HTTP à URL configurada, mostrando o status retornado);
-//   - expõe as operações como métodos que lançam AppBarberUnavailableError
-//     até que a documentação oficial seja obtida e cada método implementado;
-//   - o sistema funciona com a agenda própria (Unit.agendaSource = LOCAL) e
-//     permite importar clientes/histórico exportados do AppBarber (CSV/XLSX).
-// Para implementar: preencha os métodos abaixo seguindo a documentação oficial.
+// Integração AppBarber — API de parceiros (OpenAPI "API AppBarber" 1.0.0)
+// Base: https://api.appbarber.com · Autenticação: cabeçalho X-API-Key
+// Somente endpoints documentados:
+//   GET  /v1/establishment/branches   (teste de conexão / filiais)
+//   GET  /v1/services                 (catálogo e preços)
+//   GET  /v1/professional-list        (profissionais)
+//   GET  /v1/professionals            (profissionais que fazem um serviço; service_code obrigatório)
+//   GET  /v1/availability             (horários livres em uma data)
+//   POST /v1/appointments             (criar agendamento)
+//   GET  /v1/appointments/history     (agendamentos por período, até 31 dias)
+// A documentação NÃO tem endpoint para cancelar ou remarcar: essas ações ficam
+// com a recepção, direto no AppBarber (o sistema detecta cancelamentos na sincronização).
+// Cada requisição bem-sucedida é cobrada pelo AppBarber; limite 1.000/h por chave.
 // ============================================================================
+import { prisma } from "./db";
 import { getIntegration, logIntegration, setIntegrationStatus, type AppBarberConfig, type AppBarberSecrets, type AppBarberOperation } from "./integrations";
+import { addDaysStr, todayStr } from "./time";
+
+export const APPBARBER_DEFAULT_BASE = "https://api.appbarber.com";
 
 export class AppBarberUnavailableError extends Error {
-  constructor(public operation: AppBarberOperation) {
-    super(
-      `A operação "${operation}" do AppBarber ainda não está disponível: falta a documentação oficial da API e a liberação de acesso. ` +
-        `Encaminhe para a recepção concluir no AppBarber.`,
-    );
+  constructor(public operation: AppBarberOperation, message?: string) {
+    super(message ?? `A operação "${operation}" não está disponível na API do AppBarber. Encaminhe para a recepção concluir no AppBarber.`);
     this.name = "AppBarberUnavailableError";
   }
 }
 
-/** Operações efetivamente implementadas (vazio até haver documentação oficial). */
-export const APPBARBER_IMPLEMENTED: AppBarberOperation[] = [];
+export class AppBarberApiError extends Error {
+  constructor(message: string, public status: number, public errorCode?: number | string, public correlationId?: string) {
+    super(message);
+    this.name = "AppBarberApiError";
+  }
+  /** 422 com errorCode 2xxxx = regra de agendamento (choque de horário, antecedência...). */
+  get isSchedulingRule() { return this.status === 422 && String(this.errorCode ?? "").startsWith("2"); }
+}
 
-export const APPBARBER_OPERATIONS: { op: AppBarberOperation; label: string }[] = [
-  { op: "listClients", label: "Consultar / importar clientes" },
-  { op: "clientHistory", label: "Histórico de visitas" },
-  { op: "listProfessionals", label: "Consultar profissionais" },
-  { op: "listServices", label: "Consultar serviços e preços" },
-  { op: "listAppointments", label: "Consultar agenda / agendamentos" },
-  { op: "availableSlots", label: "Consultar horários livres" },
-  { op: "createAppointment", label: "Criar agendamento" },
-  { op: "cancelAppointment", label: "Cancelar / alterar agendamento" },
+export type OperationStatus = "ATIVA" | "SEM_SUPORTE_NA_API" | "NAO_ATIVADA";
+export const APPBARBER_OPERATIONS: { op: AppBarberOperation; label: string; status: OperationStatus; note?: string }[] = [
+  { op: "listServices", label: "Serviços e preços", status: "ATIVA", note: "GET /v1/services" },
+  { op: "listProfessionals", label: "Profissionais e serviços que cada um faz", status: "ATIVA", note: "GET /v1/professional-list e /v1/professionals" },
+  { op: "availableSlots", label: "Horários livres (consulta em tempo real)", status: "ATIVA", note: "GET /v1/availability" },
+  { op: "createAppointment", label: "Criar agendamento", status: "ATIVA", note: "POST /v1/appointments" },
+  { op: "listAppointments", label: "Detectar cancelamentos feitos no AppBarber", status: "ATIVA", note: "GET /v1/appointments/history" },
+  { op: "cancelAppointment", label: "Cancelar / remarcar pelo sistema", status: "SEM_SUPORTE_NA_API", note: "A API não oferece esse endpoint: a recepção faz no AppBarber." },
+  { op: "listClients", label: "Importar clientes", status: "NAO_ATIVADA", note: "Existe na API (/v1/establishment/clients), ainda não ativado — cada consulta é cobrada." },
+  { op: "clientHistory", label: "Histórico de visitas realizadas", status: "NAO_ATIVADA", note: "Existe na API (/v1/appointments/history status 2), ainda não ativado." },
 ];
+export const APPBARBER_IMPLEMENTED = APPBARBER_OPERATIONS.filter((o) => o.status === "ATIVA").map((o) => o.op);
 
 async function load(organizationId: string) {
   return getIntegration<AppBarberConfig, AppBarberSecrets>(organizationId, "APPBARBER");
+}
+
+/** A API recusa emojis/caracteres de 4 bytes em campos de texto. */
+export const safeText = (s: string, max = 500) => s.replace(/[\u{10000}-\u{10FFFF}]/gu, "").replace(/\s+/g, " ").trim().slice(0, max);
+
+type Envelope<T> = { correlationId?: string; data?: T };
+
+async function call<T>(organizationId: string, path: string, opts: { method?: "GET" | "POST"; query?: Record<string, string | number | undefined>; body?: unknown } = {}): Promise<T> {
+  const { config, secrets } = await load(organizationId);
+  if (!secrets.apiKey) throw new AppBarberApiError("Chave da API do AppBarber não configurada (Integrações → AppBarber).", 0, "NOT_CONFIGURED");
+  const url = new URL(path, config.baseUrl || APPBARBER_DEFAULT_BASE);
+  if (url.protocol !== "https:") throw new AppBarberApiError("A URL da API do AppBarber deve usar HTTPS.", 0, "NOT_HTTPS");
+  for (const [k, v] of Object.entries(opts.query ?? {})) if (v !== undefined && v !== "") url.searchParams.set(k, String(v));
+  let res: Response;
+  try {
+    res = await fetch(url, {
+      method: opts.method ?? "GET",
+      headers: { "X-API-Key": secrets.apiKey, Accept: "application/json", ...(opts.body ? { "Content-Type": "application/json" } : {}) },
+      body: opts.body ? JSON.stringify(opts.body) : undefined,
+      signal: AbortSignal.timeout(15000),
+      cache: "no-store",
+    });
+  } catch (e) {
+    throw new AppBarberApiError(`Falha de comunicação com o AppBarber: ${(e as Error).message}`, 0, "NETWORK");
+  }
+  const json = (await res.json().catch(() => ({}))) as Envelope<T> & { error?: string; message?: string; errorCode?: number };
+  if (!res.ok) {
+    const hint: Record<number, string> = {
+      401: "Chave recusada (ausente ou inválida).",
+      403: "Acesso negado: chave inativa, saldo zerado ou IP não liberado pelo AppBarber.",
+      429: "Limite de requisições do AppBarber atingido; tente em alguns minutos.",
+    };
+    throw new AppBarberApiError(`AppBarber ${res.status}: ${json.message ?? hint[res.status] ?? "erro"}${hint[res.status] && json.message ? ` — ${hint[res.status]}` : ""}`, res.status, json.errorCode ?? json.error, json.correlationId);
+  }
+  return json.data as T;
+}
+
+const toCents = (v: string | number | null | undefined) => Math.round(Number(String(v ?? "0").replace(",", ".")) * 100) || 0;
+const clockToMin = (t: string) => { const [h, m] = t.split(":").map(Number); return h * 60 + (m || 0); };
+
+type AbService = { service_code: number; service_description: string; service_interval: number; service_value: string | null };
+type AbEmployee = { employee_code: number; employee_name: string; employee_nickname?: string | null };
+type AbAvailability = AbEmployee & { available?: { scheduling_time: string; scheduling_value?: number | null }[] };
+type AbCreated = { appointment_codes?: number[]; appointment_code?: number | string | null; error?: number; error_code?: number | null; result?: string | null; confirmation_link?: string | null };
+type AbHistory = { appointment_code: number; scheduling_status?: string; client_phone?: string; scheduling_start?: string };
+
+async function unitWithCode(unitId: string) {
+  const unit = await prisma.unit.findUniqueOrThrow({ where: { id: unitId } });
+  if (!unit.appbarberCode) throw new AppBarberUnavailableError("availableSlots", `Unidade ${unit.name} sem código de estabelecimento do AppBarber (Unidades → Código no AppBarber).`);
+  return unit as typeof unit & { appbarberCode: number };
+}
+
+/** Professional/Service têm nome único por unidade: evita colisão ao importar. */
+async function uniqueName(kind: "professional" | "service", unitId: string, name: string, code: number, selfId?: string) {
+  const clash = kind === "professional"
+    ? await prisma.professional.findFirst({ where: { unitId, name, NOT: selfId ? { id: selfId } : undefined } })
+    : await prisma.service.findFirst({ where: { unitId, name, NOT: selfId ? { id: selfId } : undefined } });
+  return clash && clash.appbarberId && clash.appbarberId !== String(code) ? `${name} (${code})` : name;
 }
 
 export const appBarber = {
@@ -46,68 +115,153 @@ export const appBarber = {
     return APPBARBER_IMPLEMENTED.includes(op);
   },
 
-  /** Teste real: faz uma requisição à URL configurada e registra o resultado. */
+  /** Teste real: lista as filiais de cada unidade configurada. */
   async testConnection(organizationId: string): Promise<{ ok: boolean; message: string }> {
-    const { config, secrets } = await load(organizationId);
-    if (!config.baseUrl) {
-      await setIntegrationStatus(organizationId, "APPBARBER", "NAO_CONFIGURADA", "URL da API não informada.");
-      return { ok: false, message: "Informe a URL da API do AppBarber." };
-    }
-    let url: URL;
-    try {
-      url = new URL((config.healthPath || "/").replace(/^\/?/, "/"), config.baseUrl);
-    } catch {
-      return { ok: false, message: "URL inválida." };
-    }
-    if (url.protocol !== "https:") return { ok: false, message: "Use uma URL https://." };
-    const headers: Record<string, string> = { Accept: "application/json" };
-    if (secrets.apiKey) {
-      headers[config.authHeader || "Authorization"] = config.authPrefix ? `${config.authPrefix} ${secrets.apiKey}` : secrets.apiKey;
-    } else if (secrets.username && secrets.password) {
-      headers.Authorization = "Basic " + Buffer.from(`${secrets.username}:${secrets.password}`).toString("base64");
+    const units = await prisma.unit.findMany({ where: { organizationId, appbarberCode: { not: null } }, orderBy: { name: "asc" } });
+    if (!units.length) {
+      await setIntegrationStatus(organizationId, "APPBARBER", "NAO_CONFIGURADA", "Nenhuma unidade com código do AppBarber.");
+      return { ok: false, message: "Informe o código do estabelecimento no AppBarber em pelo menos uma unidade (menu Unidades)." };
     }
     try {
-      const res = await fetch(url, { headers, signal: AbortSignal.timeout(10000), redirect: "manual" });
-      const ok = res.status >= 200 && res.status < 300;
-      const message = ok
-        ? `Servidor respondeu HTTP ${res.status}. Conexão estabelecida — as operações ainda precisam ser implementadas conforme a documentação oficial.`
-        : `Servidor respondeu HTTP ${res.status} ${res.statusText}. ${res.status === 401 || res.status === 403 ? "Credenciais recusadas." : ""}`;
-      await setIntegrationStatus(organizationId, "APPBARBER", ok ? "OK" : "ERRO", ok ? null : message);
-      await logIntegration(organizationId, "APPBARBER", ok ? "info" : "error", "Teste de conexão", { url: url.origin + url.pathname, status: res.status });
-      return { ok, message };
+      const lines: string[] = [];
+      for (const u of units) {
+        const branches = await call<{ establishment_code: number; establishment_name: string | null; establishment_status: string | null }[]>(organizationId, "/v1/establishment/branches", { query: { establishment_code: u.appbarberCode! } });
+        const me = branches?.find((b) => b.establishment_code === u.appbarberCode);
+        lines.push(`${u.name} → ${me?.establishment_name ?? `código ${u.appbarberCode}`}${me?.establishment_status ? ` (${me.establishment_status})` : ""}`);
+      }
+      const message = `Conectado ao AppBarber. ${lines.join(" · ")}`;
+      await setIntegrationStatus(organizationId, "APPBARBER", "OK", null);
+      await logIntegration(organizationId, "APPBARBER", "info", "Teste de conexão OK", { unidades: lines });
+      return { ok: true, message };
     } catch (e) {
-      const message = `Falha de comunicação: ${(e as Error).message}`;
-      await setIntegrationStatus(organizationId, "APPBARBER", "ERRO", message);
-      await logIntegration(organizationId, "APPBARBER", "error", "Teste de conexão falhou", { error: (e as Error).message });
-      return { ok: false, message };
+      const err = e as AppBarberApiError;
+      await setIntegrationStatus(organizationId, "APPBARBER", "ERRO", err.message);
+      await logIntegration(organizationId, "APPBARBER", "error", "Teste de conexão falhou", { error: err.message, status: err.status ?? null, correlationId: err.correlationId ?? null });
+      return { ok: false, message: err.message };
     }
   },
 
-  // ---- Operações (implementar a partir da documentação oficial) ----
-  async createAppointment(_: {
-    organizationId: string; unitId: string; clientAppbarberId: string | null; professionalAppbarberId: string | null; serviceAppbarberId: string | null;
-    startsAt: Date; clientName: string; clientPhone: string;
-  }): Promise<{ id: string }> {
-    throw new AppBarberUnavailableError("createAppointment");
+  /** Importa serviços, profissionais e quem faz o quê. Itens que sumiram do AppBarber ficam inativos. */
+  async syncCatalog(organizationId: string, unitId: string) {
+    const unit = await unitWithCode(unitId);
+    const est = unit.appbarberCode;
+    const services = (await call<AbService[]>(organizationId, "/v1/services", { query: { establishment_code: est } })) ?? [];
+    const employees = (await call<AbEmployee[]>(organizationId, "/v1/professional-list", { query: { establishment_code: est } })) ?? [];
+
+    const serviceIds = new Map<number, string>();
+    for (const s of services) {
+      const name = safeText(s.service_description || `Serviço ${s.service_code}`, 120);
+      const existing = await prisma.service.findFirst({ where: { unitId, OR: [{ appbarberId: String(s.service_code) }, { name: { equals: name, mode: "insensitive" }, appbarberId: null }] } });
+      const data = { name: await uniqueName("service", unitId, name, s.service_code, existing?.id), durationMin: Math.max(5, Number(s.service_interval) || 30), priceCents: toCents(s.service_value), active: true, appbarberId: String(s.service_code) };
+      const row = existing ? await prisma.service.update({ where: { id: existing.id }, data }) : await prisma.service.create({ data: { ...data, unitId } });
+      serviceIds.set(s.service_code, row.id);
+    }
+    const proIds = new Map<number, string>();
+    for (const e of employees) {
+      const name = safeText(e.employee_nickname || e.employee_name || `Profissional ${e.employee_code}`, 120).replace(/^\d+\s*-\s*/, "");
+      const existing = await prisma.professional.findFirst({ where: { unitId, OR: [{ appbarberId: String(e.employee_code) }, { name: { equals: name, mode: "insensitive" }, appbarberId: null }] } });
+      const data = { name: await uniqueName("professional", unitId, name, e.employee_code, existing?.id), active: true, appbarberId: String(e.employee_code) };
+      const row = existing ? await prisma.professional.update({ where: { id: existing.id }, data }) : await prisma.professional.create({ data: { ...data, unitId } });
+      proIds.set(e.employee_code, row.id);
+    }
+    // Quem realiza cada serviço (uma consulta por serviço).
+    let links = 0;
+    for (const [code, serviceId] of serviceIds) {
+      const pros = (await call<AbEmployee[]>(organizationId, "/v1/professionals", { query: { establishment_code: est, service_code: code } })) ?? [];
+      await prisma.professionalService.deleteMany({ where: { serviceId } });
+      for (const p of pros) {
+        const professionalId = proIds.get(p.employee_code);
+        if (!professionalId) continue;
+        await prisma.professionalService.create({ data: { professionalId, serviceId } }).catch(() => undefined);
+        links++;
+      }
+    }
+    const deactivatedServices = await prisma.service.updateMany({ where: { unitId, appbarberId: { notIn: [...serviceIds.keys()].map(String) }, NOT: { appbarberId: null } }, data: { active: false } });
+    const deactivatedPros = await prisma.professional.updateMany({ where: { unitId, appbarberId: { notIn: [...proIds.keys()].map(String) }, NOT: { appbarberId: null } }, data: { active: false } });
+    return { services: serviceIds.size, professionals: proIds.size, links, deactivated: deactivatedServices.count + deactivatedPros.count };
   },
+
+  /** Horários livres reais do AppBarber para um serviço em uma data. */
+  async availability(organizationId: string, p: { unitId: string; serviceAppbarberId: string; dateStr: string }) {
+    const unit = await unitWithCode(p.unitId);
+    const rows = (await call<AbAvailability[]>(organizationId, "/v1/availability", { query: { establishment_code: unit.appbarberCode, start_date: p.dateStr, service_code: p.serviceAppbarberId } })) ?? [];
+    return rows.map((r) => ({
+      employeeCode: String(r.employee_code),
+      name: r.employee_nickname || r.employee_name,
+      slots: (r.available ?? []).map((a) => ({ minutes: clockToMin(a.scheduling_time), value: a.scheduling_value ?? null })),
+    }));
+  },
+
+  /** Cria o agendamento no AppBarber. Só retorna com sucesso confirmado (error = 0 e código do agendamento). */
+  async createAppointment(p: {
+    organizationId: string; unitId: string; professionalAppbarberId: string | null; serviceAppbarberId: string | null;
+    durationMin: number; localDateTime: string; clientName: string; clientPhone: string; observation?: string;
+  }): Promise<{ id: string; confirmationLink: string | null }> {
+    const unit = await unitWithCode(p.unitId);
+    if (!p.professionalAppbarberId || !p.serviceAppbarberId) {
+      throw new AppBarberUnavailableError("createAppointment", "Profissional ou serviço ainda não sincronizado com o AppBarber. Rode a sincronização ou encaminhe para a recepção.");
+    }
+    const phone = p.clientPhone.replace(/\D/g, "");
+    const data = await call<AbCreated>(p.organizationId, "/v1/appointments", {
+      method: "POST",
+      body: {
+        customer_phone: Number(phone),
+        customer_name: safeText(p.clientName),
+        establishment_code: unit.appbarberCode,
+        observation: safeText(p.observation ?? "Agendado pelo WhatsApp (SEU ELIZES IA)"),
+        start_date: p.localDateTime,
+        professionals: [{ professional_code: Number(p.professionalAppbarberId) }],
+        services: [{ service_code: Number(p.serviceAppbarberId), duration: p.durationMin }],
+      },
+    });
+    const code = data?.appointment_codes?.[0] ?? (data?.appointment_code != null ? String(data.appointment_code).split(",")[0] : null);
+    if (!data || (data.error ?? 0) !== 0 || !code) {
+      throw new AppBarberApiError(`AppBarber não confirmou o agendamento${data?.result ? `: ${data.result}` : ""}.`, 200, data?.error_code ?? undefined);
+    }
+    await logIntegration(p.organizationId, "APPBARBER", "info", "Agendamento criado no AppBarber", { codigo: String(code), unidade: unit.name, inicio: p.localDateTime });
+    return { id: String(code), confirmationLink: data.confirmation_link ?? null };
+  },
+
   async cancelAppointment(_: { organizationId: string; unitId: string; appbarberId: string }): Promise<void> {
-    throw new AppBarberUnavailableError("cancelAppointment");
-  },
-  async listClients(): Promise<never> {
-    throw new AppBarberUnavailableError("listClients");
+    throw new AppBarberUnavailableError("cancelAppointment", "A API do AppBarber não permite cancelar ou remarcar. Faça no AppBarber; o sistema reconhece o cancelamento na próxima sincronização.");
   },
 
-  /** Sincronização automática: executa as operações implementadas e registra erros. */
+  /** Marca como cancelados aqui os agendamentos cancelados no AppBarber (próximos 31 dias). */
+  async syncCancellations(organizationId: string, unitId: string) {
+    const unit = await unitWithCode(unitId);
+    const start = todayStr(unit.timezone);
+    const cancelled = (await call<AbHistory[]>(organizationId, "/v1/appointments/history", { query: { establishment_code: unit.appbarberCode, start_date: start, end_date: addDaysStr(start, 30), status_type: 3 } })) ?? [];
+    const codes = cancelled.map((c) => String(c.appointment_code));
+    if (!codes.length) return 0;
+    const r = await prisma.appointment.updateMany({
+      where: { unitId, appbarberId: { in: codes }, status: { in: ["AGENDADO", "CONFIRMADO"] } },
+      data: { status: "CANCELADO", cancelledAt: new Date(), cancelReason: "Cancelado no AppBarber" },
+    });
+    return r.count;
+  },
+
+  /** Sincronização das unidades com agenda no AppBarber. */
   async sync(organizationId: string): Promise<{ ran: AppBarberOperation[]; message: string }> {
-    const { row, config } = await load(organizationId);
-    if (!row || !config.baseUrl) return { ran: [], message: "AppBarber não configurado." };
-    if (APPBARBER_IMPLEMENTED.length === 0) {
-      const message = "Sincronização não executada: nenhuma operação da API do AppBarber foi implementada (aguardando documentação oficial).";
-      await logIntegration(organizationId, "APPBARBER", "warn", message);
-      return { ran: [], message };
+    const { secrets } = await load(organizationId);
+    if (!secrets.apiKey) return { ran: [], message: "AppBarber não configurado (falta a chave da API)." };
+    const units = await prisma.unit.findMany({ where: { organizationId, appbarberCode: { not: null } }, orderBy: { name: "asc" } });
+    if (!units.length) return { ran: [], message: "Nenhuma unidade com código do AppBarber." };
+    const parts: string[] = [];
+    let failed = false;
+    for (const u of units) {
+      try {
+        const c = await this.syncCatalog(organizationId, u.id);
+        const cancelled = u.agendaSource === "APPBARBER" ? await this.syncCancellations(organizationId, u.id) : 0;
+        parts.push(`${u.name}: ${c.services} serviços, ${c.professionals} profissionais${c.deactivated ? `, ${c.deactivated} inativados` : ""}${cancelled ? `, ${cancelled} cancelamentos` : ""}`);
+      } catch (e) {
+        failed = true;
+        parts.push(`${u.name}: ERRO — ${(e as Error).message}`);
+        await logIntegration(organizationId, "APPBARBER", "error", `Sincronização falhou (${u.name})`, { error: (e as Error).message });
+      }
     }
-    // Quando houver operações implementadas, chamá-las aqui e atualizar lastSyncAt.
-    await setIntegrationStatus(organizationId, "APPBARBER", "OK", null, { lastSyncAt: new Date() });
-    return { ran: APPBARBER_IMPLEMENTED, message: "Sincronização concluída." };
+    const message = `Sincronização ${failed ? "com erros" : "concluída"}. ${parts.join(" · ")}`;
+    await setIntegrationStatus(organizationId, "APPBARBER", failed ? "ERRO" : "OK", failed ? message.slice(0, 500) : null, { lastSyncAt: new Date() });
+    await logIntegration(organizationId, "APPBARBER", failed ? "warn" : "info", message.slice(0, 500));
+    return { ran: ["listServices", "listProfessionals", "listAppointments"], message };
   },
 };

@@ -152,6 +152,8 @@ model Unit {
   enabled      Boolean      @default(false) // habilitada para IA/automações
   isPilot      Boolean      @default(false)
   agendaSource AgendaSource @default(LOCAL)
+  /// Código do estabelecimento no AppBarber (establishment_code)
+  appbarberCode Int?
   slotStepMin  Int          @default(15)
   googleReviewUrl String?
   settings     Json         @default("{}")

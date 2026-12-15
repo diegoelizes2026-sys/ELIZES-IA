@@ -40,33 +40,27 @@ Base: `https://graph.facebook.com/{versão}`. A versão padrão é `v21.0`, conf
 - A chave fica criptografada em Integrações ou na variável `ANTHROPIC_API_KEY`. O teste chama `GET /v1/models`.
 - Cada resposta gera um registro de execução do agente: ferramentas chamadas, tokens e resultado.
 
-## 3. AppBarber – situação real
+## 3. AppBarber – API de parceiros (ativa)
 
-**Pesquisa feita:** não foi encontrada documentação pública oficial de API do AppBarber. As únicas fontes oficiais localizadas são as páginas dos aplicativos nas lojas (App Store: `apps.apple.com/br/app/id6450795073` e `apps.apple.com/app/id1602535418`). Elas não descrevem API, endpoints ou autenticação.
+Fonte: documentação OpenAPI "API AppBarber" 1.0.0 enviada pela empresa. Base `https://api.appbarber.com`, cabeçalho `X-API-Key`.
+Código: `src/lib/appbarber.ts`. Configuração: Integrações → AppBarber (chave criptografada) e Unidades → Código no AppBarber.
 
-**Por isso nenhum endpoint foi inventado.** Em `src/lib/appbarber.ts`:
+| Operação | Endpoint | Situação |
+|---|---|---|
+| Serviços e preços | `GET /v1/services` | Ativa (sincronização) |
+| Profissionais | `GET /v1/professional-list` | Ativa (sincronização) |
+| Quem faz cada serviço | `GET /v1/professionals?service_code=` | Ativa (1 chamada por serviço) |
+| Horários livres | `GET /v1/availability` | Ativa, consulta em tempo real pela IA |
+| Criar agendamento | `POST /v1/appointments` | Ativa. Só grava no sistema após sucesso (código retornado) |
+| Cancelamentos feitos no AppBarber | `GET /v1/appointments/history?status_type=3` | Ativa (sincronização, próximos 31 dias) |
+| Cancelar / remarcar pela API | — | **Não existe na API.** IA transfere para a recepção |
+| Importar clientes / histórico de visitas | `/v1/establishment/clients`, `/v1/appointments/history` | Existe, não ativado (cada chamada é cobrada) |
 
-- `APPBARBER_IMPLEMENTED = []`: nenhuma operação está implementada.
-- Cada operação (clientes, histórico, profissionais, serviços, agenda, horários, criar e cancelar) lança `AppBarberUnavailableError`. A IA então informa ao cliente que um atendente vai concluir e transfere a conversa.
-- **Testar conexão** faz uma requisição HTTP real à URL configurada e mostra o status recebido. Nunca afirma que a integração funciona.
-- A URL deve ser HTTPS. As credenciais ficam criptografadas.
-
-**Enquanto isso:** as unidades usam a **agenda própria** do sistema. A base pode ser trazida do AppBarber por **Clientes → Importar** (CSV ou XLSX exportados).
-
-**O que pedir ao AppBarber:**
-
-1. Documentação oficial da API: URL base, autenticação, limites de uso.
-2. Credenciais da conta Seu Elizes (por unidade, se for o caso).
-3. Quais operações são permitidas: consultar clientes, profissionais, serviços, horários livres; **criar, cancelar e remarcar** agendamentos.
-4. Se há webhooks de eventos (agendamento criado ou cancelado).
-5. Ambiente de homologação (sandbox).
-
-**Como implementar ao receber:**
-
-- Preencha os métodos em `src/lib/appbarber.ts` e adicione cada operação em `APPBARBER_IMPLEMENTED`.
-- Escreva testes.
-- Troque a origem da agenda da unidade para AppBarber.
-- Se a API não permitir criar agendamentos, mantenha a criação fora de `APPBARBER_IMPLEMENTED`: a IA consulta e transfere para a recepção concluir.
+Regras do AppBarber que afetam o uso:
+- **Cada requisição bem-sucedida é cobrada**; limite 1.000/h por chave e 30/min por IP. Sincronização automática vem desligada.
+- **IP fixo obrigatório**: o servidor (Vercel) usa IPs variáveis. É preciso combinar com o AppBarber a liberação ou usar saída com IP fixo (ex.: Static IPs da Vercel, recurso pago).
+- Campos de texto sem emojis (o sistema remove automaticamente).
+- Erros 422 com código 2xxxx (choque de horário, antecedência) são repassados ao cliente; demais erros levam à transferência para a recepção.
 
 ## 4. API REST própria (`/api/v1`)
 

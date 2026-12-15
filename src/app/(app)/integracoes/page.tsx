@@ -2,7 +2,7 @@ import Link from "next/link";
 import { prisma } from "@/lib/db";
 import { requireUser } from "@/lib/auth";
 import { getIntegration, DEFAULT_GRAPH_VERSION, type AppBarberConfig, type AppBarberSecrets, type ClaudeConfig, type ClaudeSecrets, type WhatsAppConfig, type WhatsAppSecrets } from "@/lib/integrations";
-import { APPBARBER_OPERATIONS, APPBARBER_IMPLEMENTED } from "@/lib/appbarber";
+import { APPBARBER_OPERATIONS, APPBARBER_DEFAULT_BASE } from "@/lib/appbarber";
 import { MODELS } from "@/lib/agents";
 import { maskSecret } from "@/lib/crypto";
 import { formatDateTimeBR } from "@/lib/time";
@@ -56,22 +56,21 @@ export default async function IntegracoesPage() {
       </Card>
 
       <Card title="AppBarber" subtitle={`Última verificação: ${ab.row?.lastCheckAt ? formatDateTimeBR(ab.row.lastCheckAt) : "nunca"} · Última sincronização: ${ab.row?.lastSyncAt ? formatDateTimeBR(ab.row.lastSyncAt) : "nunca"}`} action={status(ab.row)}>
-        <Alert title="Documentação oficial da API não localizada">
-          Não encontramos documentação pública da API do AppBarber, então nenhuma operação foi inventada. Solicite ao AppBarber o acesso à API e a documentação oficial;
-          com ela, cada operação abaixo é implementada e testada. Enquanto isso, use a agenda própria do sistema e <Link href="/clientes/importar" className="underline">importe clientes e histórico</Link> exportados do AppBarber.
-          Quando a agenda de uma unidade estiver no AppBarber, a IA consulta o que for possível e encaminha a conclusão para a equipe.
+        <Alert title="API de parceiros do AppBarber">
+          Integração pela API oficial (<span className="font-mono">api.appbarber.com</span>, chave no cabeçalho X-API-Key).
+          Cada requisição bem-sucedida é <b>cobrada pelo AppBarber</b> (limite de 1.000/hora) e a API exige que as chamadas venham de um <b>IP fixo</b> liberado por eles.
+          Informe o <b>código do estabelecimento</b> de cada unidade em <Link href="/unidades" className="underline">Unidades</Link>.
         </Alert>
         <div className="mt-4">
           <ActionForm action={saveAppBarberAction} submitLabel="Salvar AppBarber">
             <div className="grid gap-3 sm:grid-cols-3">
-              <Field label="URL base da API (HTTPS)"><Input name="baseUrl" defaultValue={ab.config.baseUrl ?? ""} placeholder="https://…" /></Field>
-              <Field label="Caminho para teste de conexão"><Input name="healthPath" defaultValue={ab.config.healthPath ?? ""} placeholder="/" /></Field>
-              <Field label="Sincronizar a cada (min)"><Input name="syncIntervalMin" type="number" min={15} defaultValue={ab.config.syncIntervalMin ?? 60} /></Field>
-              <Field label="Cabeçalho da chave"><Input name="authHeader" defaultValue={ab.config.authHeader ?? ""} placeholder="Authorization" /></Field>
-              <Field label="Prefixo"><Input name="authPrefix" defaultValue={ab.config.authPrefix ?? ""} placeholder="Bearer" /></Field>
-              <Field label="Chave de integração" hint={saved(ab.secrets.apiKey)}><Input name="apiKey" type="password" autoComplete="off" /></Field>
-              <Field label="Usuário (se exigido)" hint={saved(ab.secrets.username)}><Input name="username" autoComplete="off" /></Field>
-              <Field label="Senha (se exigida)" hint={saved(ab.secrets.password)}><Input name="password" type="password" autoComplete="off" /></Field>
+              <Field label="URL da API"><Input name="baseUrl" defaultValue={ab.config.baseUrl ?? APPBARBER_DEFAULT_BASE} /></Field>
+              <Field label="Chave da API (X-API-Key)" hint={saved(ab.secrets.apiKey)}><Input name="apiKey" type="password" autoComplete="off" /></Field>
+              <Field label="Sincronização automática" hint="Catálogo e cancelamentos. Cada sincronização gasta requisições pagas.">
+                <Select name="syncIntervalMin" defaultValue={String(ab.config.syncIntervalMin ?? 0)}>
+                  <option value="0">Somente manual</option><option value="360">A cada 6 horas</option><option value="720">A cada 12 horas</option><option value="1440">1 vez por dia</option>
+                </Select>
+              </Field>
             </div>
           </ActionForm>
           <div className="mt-3 flex flex-wrap gap-2">
@@ -81,9 +80,13 @@ export default async function IntegracoesPage() {
           {ab.row?.lastError && <p className="mt-2 text-xs text-red-300">Último erro: {ab.row.lastError}</p>}
         </div>
         <div className="mt-4">
-          <Table head={["Operação", "Situação"]}>
+          <Table head={["Operação", "Situação", "Detalhe"]}>
             {APPBARBER_OPERATIONS.map((o) => (
-              <tr key={o.op}><Td className="text-white">{o.label}</Td><Td>{APPBARBER_IMPLEMENTED.includes(o.op) ? <Badge color="green">Disponível</Badge> : <Badge color="yellow">Aguardando documentação oficial</Badge>}</Td></tr>
+              <tr key={o.op}>
+                <Td className="text-white">{o.label}</Td>
+                <Td>{o.status === "ATIVA" ? <Badge color="green">Ativa</Badge> : o.status === "SEM_SUPORTE_NA_API" ? <Badge color="red">Não existe na API</Badge> : <Badge color="yellow">Não ativada</Badge>}</Td>
+                <Td className="text-xs">{o.note}</Td>
+              </tr>
             ))}
           </Table>
         </div>

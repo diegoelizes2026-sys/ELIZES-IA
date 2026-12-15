@@ -330,13 +330,12 @@ describe("Permissões, segurança e relatórios", () => {
     expect(decryptJson(encryptJson({ a: 1 }))).toEqual({ a: 1 });
   });
 
-  it("AppBarber: sem documentação oficial nenhuma operação é simulada", async () => {
-    await expect(appBarber.listClients()).rejects.toThrow(AppBarberUnavailableError);
-    await saveIntegration(f.organizationId, "APPBARBER", { baseUrl: "https://exemplo.invalid" }, {});
+  it("AppBarber: sem chave configurada nada é enviado e nada é agendado", async () => {
+    await expect(appBarber.cancelAppointment({ organizationId: f.organizationId, unitId: f.unit.id, appbarberId: "1" })).rejects.toThrow(AppBarberUnavailableError);
     const s = await appBarber.sync(f.organizationId);
     expect(s.ran).toEqual([]);
-    await prisma.unit.update({ where: { id: f.unit.id }, data: { agendaSource: "APPBARBER" } });
-    await expect(book(at(WED, "10:00"))).rejects.toThrow(AppBarberUnavailableError);
+    await prisma.unit.update({ where: { id: f.unit.id }, data: { agendaSource: "APPBARBER", appbarberCode: 90 } });
+    await expect(book(at(WED, "10:00"))).rejects.toThrow(/AppBarber/);
     expect(await prisma.appointment.count()).toBe(0);
   });
 

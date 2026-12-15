@@ -3,7 +3,8 @@ import { prisma } from "./db";
 import { computeSlots, validateSlot, type Interval } from "./availability";
 import { addDaysStr, isValidDateStr, weekdayOf, zonedParts, zonedToUtc, minToHHMM } from "./time";
 import { audit, type Actor } from "./audit";
-import { appBarber } from "./appbarber";
+import { appBarber, AppBarberApiError } from "./appbarber";
+import { logIntegration } from "./integrations";
 import { enqueueJob } from "./jobs";
 
 export class BookingError extends Error {
@@ -25,7 +26,7 @@ async function emitAppointmentEvent(
 
 const ACTIVE: AppointmentStatus[] = ["AGENDADO", "CONFIRMADO", "CONCLUIDO"];
 
-function unitSettings(settings: unknown) {
+export function unitSettings(settings: unknown) {
   const s = (settings ?? {}) as { minLeadMin?: number; maxDaysAhead?: number };
   return { minLeadMin: s.minLeadMin ?? 30, maxDaysAhead: s.maxDaysAhead ?? 60 };
 }
@@ -170,14 +171,45 @@ export async function createAppointment(input: CreateAppointmentInput) {
   }
   const local = zonedParts(input.startsAt, unit.timezone);
 
-  // Unidade cuja agenda oficial é o AppBarber: grava lá primeiro (somente se a operação estiver mapeada).
-  let appbarberId: string | null = null;
+  // Unidade cuja agenda oficial é o AppBarber: o AppBarber decide (choque de horário, jornada, antecedência).
+  // Só gravamos aqui DEPOIS que ele confirmar com o código do agendamento.
   if (unit.agendaSource === "APPBARBER") {
-    const r = await appBarber.createAppointment({
-      organizationId: unit.organizationId, unitId: unit.id, clientAppbarberId: client.appbarberId, professionalAppbarberId: pro.appbarberId,
-      serviceAppbarberId: service.appbarberId, startsAt: input.startsAt, clientName: client.name, clientPhone: client.phone,
-    });
-    appbarberId = r.id;
+    let ab: { id: string };
+    try {
+      ab = await appBarber.createAppointment({
+        organizationId: unit.organizationId, unitId: unit.id, professionalAppbarberId: pro.appbarberId, serviceAppbarberId: service.appbarberId,
+        durationMin: service.durationMin, localDateTime: `${local.dateStr} ${minToHHMM(local.minutes)}`, clientName: client.name, clientPhone: client.phone,
+        observation: input.notes ? `WhatsApp/SEU ELIZES IA: ${input.notes}` : undefined,
+      });
+    } catch (e) {
+      if (e instanceof AppBarberApiError) {
+        await logIntegration(unit.organizationId, "APPBARBER", "warn", "AppBarber recusou o agendamento", { erro: e.message, codigo: e.errorCode ?? null, correlationId: e.correlationId ?? null });
+        throw new BookingError(e.isSchedulingRule ? `O AppBarber recusou: ${e.message.replace(/^AppBarber \d+: /, "")}` : `Não foi possível agendar no AppBarber (${e.message}).`, e.isSchedulingRule ? "SLOT_UNAVAILABLE" : "APPBARBER_ERROR");
+      }
+      throw e;
+    }
+    try {
+      const appt = await prisma.appointment.create({
+        data: {
+          unitId: unit.id, clientId: client.id, professionalId: pro.id, serviceId: service.id, startsAt: input.startsAt,
+          endsAt: new Date(input.startsAt.getTime() + service.durationMin * 60000), source: input.source, estimatedCents: service.priceCents,
+          notes: input.notes ?? null, campaignId: input.campaignId ?? null, agentId: input.agentId ?? null,
+          createdById: input.actor.type === "USUARIO" ? input.actor.userId : null, appbarberId: ab.id,
+        },
+        include: { client: true, professional: true, service: true, unit: true },
+      });
+      await audit(input.actor, "agendamento.criar", "Appointment", appt.id, { cliente: client.name, profissional: pro.name, servico: service.name, inicio: appt.startsAt.toISOString(), origem: input.source, appbarber: ab.id }, unit.id);
+      await prisma.campaignRecipient.updateMany({
+        where: { clientId: client.id, status: { in: ["ENVIADA", "RESPONDEU"] }, campaign: { status: { in: ["ENVIANDO", "CONCLUIDA"] } } },
+        data: { status: "AGENDOU", appointmentId: appt.id },
+      });
+      await emitAppointmentEvent("AGENDAMENTO_CONFIRMADO", appt);
+      return appt;
+    } catch (e) {
+      // Já existe no AppBarber: não dizer ao cliente que falhou. Registra para a recepção conferir.
+      await logIntegration(unit.organizationId, "APPBARBER", "error", "Agendamento criado no AppBarber mas não espelhado no sistema", { codigo: ab.id, erro: (e as Error).message });
+      throw new BookingError(`O agendamento foi registrado no AppBarber (código ${ab.id}), mas não apareceu no painel. A recepção vai conferir.`, "APPBARBER_MIRROR");
+    }
   }
 
   try {
@@ -207,7 +239,7 @@ export async function createAppointment(input: CreateAppointmentInput) {
           campaignId: input.campaignId ?? null,
           agentId: input.agentId ?? null,
           createdById: input.actor.type === "USUARIO" ? input.actor.userId : null,
-          appbarberId,
+          appbarberId: null,
         },
         include: { client: true, professional: true, service: true, unit: true },
       });
@@ -236,7 +268,7 @@ export async function rescheduleAppointment(id: string, newStartsAt: Date, actor
   const appt = await prisma.appointment.findUniqueOrThrow({ where: { id }, include: { unit: true, service: true } });
   if (!["AGENDADO", "CONFIRMADO"].includes(appt.status)) throw new BookingError("Só é possível remarcar agendamentos ativos.");
   if (appt.unit.agendaSource === "APPBARBER") {
-    throw new BookingError("Remarcação na agenda do AppBarber ainda não está disponível pela integração. Encaminhe para a recepção.", "APPBARBER_UNAVAILABLE");
+    throw new BookingError("A API do AppBarber não permite remarcar. Faça a remarcação no AppBarber (a recepção pode ajudar).", "APPBARBER_UNAVAILABLE");
   }
   const professionalId = newProfessionalId ?? appt.professionalId;
   const pro = await prisma.professional.findFirst({ where: { id: professionalId, unitId: appt.unitId, active: true } });
@@ -342,4 +374,37 @@ export async function attributeRecovery(tx: Prisma.TransactionClient, clientId: 
   });
   await tx.visit.update({ where: { id: visitId }, data: { recoveredCampaignId: rec.campaignId } });
   return rec;
+}
+
+/** Horários livres de uma unidade com agenda no AppBarber (consulta em tempo real, sem inventar horários). */
+export async function listAppBarberSlots(params: { unitId: string; serviceId: string; dateStr: string; professionalId?: string | null; now?: Date }) {
+  const now = params.now ?? new Date();
+  const unit = await prisma.unit.findUniqueOrThrow({ where: { id: params.unitId } });
+  const service = await prisma.service.findFirst({ where: { id: params.serviceId, unitId: unit.id, active: true } });
+  if (!service) throw new BookingError("Serviço inválido para esta unidade.");
+  if (!service.appbarberId) throw new BookingError("Este serviço ainda não foi sincronizado com o AppBarber. Encaminhe para a recepção.", "APPBARBER_ERROR");
+  const { minLeadMin, maxDaysAhead } = unitSettings(unit.settings);
+  const today = zonedParts(now, unit.timezone).dateStr;
+  if (params.dateStr < today) throw new BookingError("Essa data já passou.");
+  if (params.dateStr > addDaysStr(today, maxDaysAhead)) throw new BookingError(`A agenda está aberta só até ${maxDaysAhead} dias à frente.`);
+  let rows;
+  try {
+    rows = await appBarber.availability(unit.organizationId, { unitId: unit.id, serviceAppbarberId: service.appbarberId, dateStr: params.dateStr });
+  } catch (e) {
+    if (e instanceof AppBarberApiError) throw new BookingError(`Não foi possível consultar a agenda do AppBarber (${e.message}).`, "APPBARBER_ERROR");
+    throw e;
+  }
+  const pros = await prisma.professional.findMany({ where: { unitId: unit.id, active: true, appbarberId: { in: rows.map((r) => r.employeeCode) } } });
+  const limit = now.getTime() + minLeadMin * 60000;
+  return rows
+    .map((r) => {
+      const pro = pros.find((p) => p.appbarberId === r.employeeCode);
+      if (!pro || (params.professionalId && pro.id !== params.professionalId)) return null;
+      const slots = r.slots
+        .map((x) => zonedToUtc(params.dateStr, x.minutes, unit.timezone))
+        .filter((d) => d.getTime() >= limit)
+        .map((d) => ({ startsAt: d.toISOString(), time: minToHHMM(zonedParts(d, unit.timezone).minutes) }));
+      return { professionalId: pro.id, professionalName: pro.name, status: slots.length ? "DISPONIVEL" : "SEM_HORARIOS", slots };
+    })
+    .filter((x): x is NonNullable<typeof x> => x !== null);
 }
