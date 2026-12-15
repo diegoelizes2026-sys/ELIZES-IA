@@ -31,12 +31,12 @@ export default async function IntegracoesPage() {
       <Card title="WhatsApp Business Platform (Meta)" subtitle="Dados do app da Meta e token de acesso padrão usado pelos números." action={status(wa.row)}>
         <ActionForm action={saveWhatsAppAction} submitLabel="Salvar WhatsApp">
           <div className="grid gap-3 sm:grid-cols-2">
-            <Field label="App ID" hint="Necessário para o botão “Conectar WhatsApp Oficial” (cadastro incorporado)."><Input name="appId" inputMode="numeric" defaultValue={wa.config.appId ?? ""} /></Field>
-            <Field label="ID da configuração (Facebook Login for Business)" hint="Criada a partir do modelo de Cadastro incorporado do WhatsApp."><Input name="configId" inputMode="numeric" defaultValue={wa.config.configId ?? ""} /></Field>
+            <Field label="App ID" hint="Necessário para o botão “Conectar WhatsApp Oficial” (cadastro incorporado)."><Input name="appId" inputMode="numeric" autoComplete="off" defaultValue={wa.config.appId ?? ""} /></Field>
+            <Field label="ID da configuração (Facebook Login for Business)" hint="Criada a partir do modelo de Cadastro incorporado do WhatsApp."><Input name="configId" inputMode="numeric" autoComplete="off" defaultValue={wa.config.configId ?? ""} /></Field>
             <Field label="Versão da Graph API"><Input name="graphVersion" defaultValue={wa.config.graphVersion ?? DEFAULT_GRAPH_VERSION} /></Field>
-            <Field label="Token permanente de usuário do sistema (opcional)" hint={`${saved(wa.secrets.accessToken)}. Só para números cadastrados manualmente; o cadastro incorporado gera um token por cliente.`}><Input name="accessToken" type="password" autoComplete="off" /></Field>
-            <Field label="App Secret" hint={`${saved(wa.secrets.appSecret)}. Usado para validar a assinatura do webhook.`}><Input name="appSecret" type="password" autoComplete="off" /></Field>
-            <Field label="Token de verificação do webhook" hint={saved(wa.secrets.verifyToken)}><Input name="verifyToken" type="password" autoComplete="off" /></Field>
+            <Field label="Token permanente de usuário do sistema (opcional)" hint={`${saved(wa.secrets.accessToken)}. Só para números cadastrados manualmente; o cadastro incorporado gera um token por cliente.`}><Input name="accessToken" type="password" autoComplete="new-password" /></Field>
+            <Field label="App Secret" hint={`${saved(wa.secrets.appSecret)}. Usado para validar a assinatura do webhook.`}><Input name="appSecret" type="password" autoComplete="new-password" /></Field>
+            <Field label="Token de verificação do webhook" hint={saved(wa.secrets.verifyToken)}><Input name="verifyToken" type="password" autoComplete="new-password" /></Field>
             <label className="flex items-center gap-2 self-end pb-2 text-sm"><input type="checkbox" name="genVerify" className="accent-orange-500" /> Gerar um token de verificação aleatório</label>
           </div>
         </ActionForm>
@@ -46,7 +46,7 @@ export default async function IntegracoesPage() {
       <Card title="Inteligência artificial (Claude – Anthropic)" subtitle="Usada pelos agentes de IA. Sem chave, nenhuma resposta automática é enviada." action={status(ai.row)}>
         <ActionForm action={saveClaudeAction} submitLabel="Salvar IA">
           <div className="grid gap-3 sm:grid-cols-3">
-            <Field label="Chave da API" hint={saved(ai.secrets.apiKey)}><Input name="apiKey" type="password" autoComplete="off" /></Field>
+            <Field label="Chave da API" hint={saved(ai.secrets.apiKey)}><Input name="apiKey" type="password" autoComplete="new-password" /></Field>
             <Field label="Modelo padrão de novos agentes"><Select name="model" defaultValue={ai.config.model ?? MODELS[0].value}>{MODELS.map((m) => <option key={m.value} value={m.value}>{m.label}</option>)}</Select></Field>
             <label className="flex items-center gap-2 self-end pb-2 text-sm"><input type="checkbox" name="enabled" defaultChecked={ai.config.enabled !== false} className="accent-orange-500" /> IA habilitada</label>
           </div>
@@ -65,7 +65,7 @@ export default async function IntegracoesPage() {
           <ActionForm action={saveAppBarberAction} submitLabel="Salvar AppBarber">
             <div className="grid gap-3 sm:grid-cols-3">
               <Field label="URL da API"><Input name="baseUrl" defaultValue={ab.config.baseUrl ?? APPBARBER_DEFAULT_BASE} /></Field>
-              <Field label="Chave da API (X-API-Key)" hint={saved(ab.secrets.apiKey)}><Input name="apiKey" type="password" autoComplete="off" /></Field>
+              <Field label="Chave da API (X-API-Key)" hint={saved(ab.secrets.apiKey)}><Input name="apiKey" type="password" autoComplete="new-password" /></Field>
               <Field label="Sincronização automática" hint="Catálogo e cancelamentos. Cada sincronização gasta requisições pagas.">
                 <Select name="syncIntervalMin" defaultValue={String(ab.config.syncIntervalMin ?? 0)}>
                   <option value="0">Somente manual</option><option value="360">A cada 6 horas</option><option value="720">A cada 12 horas</option><option value="1440">1 vez por dia</option>

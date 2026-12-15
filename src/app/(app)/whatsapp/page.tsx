@@ -114,7 +114,7 @@ export default async function WhatsAppPage({ searchParams }: { searchParams: Pro
             <Field label="Unidade"><Select name="unitId" defaultValue={editing?.unitId ?? ""}><option value="">Geral (todas)</option>{units.map((u) => <option key={u.id} value={u.id}>{shortUnit(u.name)}</option>)}</Select></Field>
             <Field label="Phone Number ID" hint="Meta Business → WhatsApp → Configuração da API."><Input name="phoneNumberId" defaultValue={editing?.phoneNumberId} inputMode="numeric" required /></Field>
             <Field label="WhatsApp Business Account ID (WABA)"><Input name="wabaId" defaultValue={editing?.wabaId} inputMode="numeric" required /></Field>
-            <Field label="Token de acesso próprio (opcional)" hint={editing?.tokenEnc ? "Já existe um token salvo. Deixe vazio para manter." : "Vazio = usa o token padrão da empresa. Fica criptografado e nunca é exibido."}><Input name="token" type="password" autoComplete="off" /></Field>
+            <Field label="Token de acesso próprio (opcional)" hint={editing?.tokenEnc ? "Já existe um token salvo. Deixe vazio para manter." : "Vazio = usa o token padrão da empresa. Fica criptografado e nunca é exibido."}><Input name="token" type="password" autoComplete="new-password" /></Field>
             <Field label="Agente de IA padrão"><Select name="defaultAgentId" defaultValue={editing?.defaultAgentId ?? ""}><option value="">Automático (agente ativo da unidade)</option>{agents.map((a) => <option key={a.id} value={a.id}>{a.name}{a.active ? "" : " (desativado)"}</option>)}</Select></Field>
           </div>
         </ActionForm>
