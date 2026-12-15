@@ -128,6 +128,9 @@ export const appBarber = {
         const branches = await call<{ establishment_code: number; establishment_name: string | null; establishment_status: string | null }[]>(organizationId, "/v1/establishment/branches", { query: { establishment_code: u.appbarberCode! } });
         const me = branches?.find((b) => b.establishment_code === u.appbarberCode);
         lines.push(`${u.name} → ${me?.establishment_name ?? `código ${u.appbarberCode}`}${me?.establishment_status ? ` (${me.establishment_status})` : ""}`);
+        // Mostra as filiais com seus códigos, para preencher as outras unidades.
+        const others = (branches ?? []).filter((b) => b.establishment_code !== u.appbarberCode);
+        if (others.length) lines.push(`Filiais no AppBarber: ${others.map((b) => `${b.establishment_name ?? "sem nome"} = código ${b.establishment_code}`).join("; ")}`);
       }
       const message = `Conectado ao AppBarber. ${lines.join(" · ")}`;
       await setIntegrationStatus(organizationId, "APPBARBER", "OK", null);
