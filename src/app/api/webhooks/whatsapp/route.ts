@@ -2,7 +2,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { prisma } from "@/lib/db";
 import { orgByVerifyToken, verifyWebhookSignature } from "@/lib/whatsapp";
-import { processWebhookPayload, payloadNumberIds, type WaPayload } from "@/lib/conversations";
+import { processWebhookPayload, payloadNumberIds, payloadWabaIds, type WaPayload } from "@/lib/conversations";
 import { logIntegration } from "@/lib/integrations";
 import { registerHandlers } from "@/lib/worker";
 import { runDueJobs } from "@/lib/jobs";
@@ -23,7 +23,11 @@ export async function POST(req: NextRequest) {
   try { payload = JSON.parse(raw); } catch { return new NextResponse("Bad request", { status: 400 }); }
 
   // Descobre a empresa pelo(s) número(s) do payload e valida a assinatura com o App Secret dela.
-  const numbers = await prisma.whatsAppNumber.findMany({ where: { phoneNumberId: { in: payloadNumberIds(payload) } }, select: { organizationId: true } });
+  // account_update chega identificado pela WABA (entry.id / waba_info), não pelo número.
+  const numbers = await prisma.whatsAppNumber.findMany({
+    where: { OR: [{ phoneNumberId: { in: payloadNumberIds(payload) } }, { wabaId: { in: payloadWabaIds(payload) } }] },
+    select: { organizationId: true },
+  });
   const orgs = [...new Set(numbers.map((n) => n.organizationId))];
   if (!orgs.length) return NextResponse.json({ ok: true, ignored: "número não cadastrado" }); // 200 para a Meta não reenviar indefinidamente
   const signature = req.headers.get("x-hub-signature-256");

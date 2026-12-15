@@ -197,7 +197,7 @@ function DayView({ pros, appts, offs, date, tz, link, selectedId }: { pros: Pro[
               <div className="flex h-10 items-center justify-between border-b border-ink-800 px-2 text-xs font-semibold text-white">
                 <span className="truncate">{p.name}</span>{!s && <Badge color="yellow">folga</Badge>}
               </div>
-              <div className="relative" style={{ height, background: s ? undefined : "repeating-linear-gradient(45deg,#111113,#111113 6px,#16161a 6px,#16161a 12px)" }}>
+              <div className="relative" style={{ height, background: s ? undefined : "repeating-linear-gradient(45deg,#f1f1f3,#f1f1f3 6px,#e9e9ec 6px,#e9e9ec 12px)" }}>
                 {hours.map((h) => <div key={h} className="absolute inset-x-0 border-t border-ink-800/70" style={{ top: (h - startMin) * PX }} />)}
                 {s && <>
                   <div className="absolute inset-x-0 bg-black/40" style={{ top: 0, height: Math.max(0, (s.startMin - startMin) * PX) }} />

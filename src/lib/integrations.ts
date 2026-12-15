@@ -3,7 +3,9 @@ import { decryptJson, encryptJson } from "./crypto";
 import type { Provider, Prisma } from "@prisma/client";
 
 /** Configuração do app Meta da organização (os números ficam em WhatsAppNumber). */
-export type WhatsAppConfig = { graphVersion?: string; appId?: string };
+/** configId = ID da configuração do Facebook Login for Business (Cadastro incorporado do WhatsApp). */
+export type WhatsAppConfig = { graphVersion?: string; appId?: string; configId?: string };
+export const DEFAULT_GRAPH_VERSION = "v27.0";
 export type WhatsAppSecrets = { accessToken?: string; appSecret?: string; verifyToken?: string };
 
 export type AppBarberConfig = {

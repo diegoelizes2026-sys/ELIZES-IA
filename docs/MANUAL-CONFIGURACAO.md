@@ -89,22 +89,13 @@ pg_restore -d NOVO_BANCO arquivo.dump
 
 ## 7. WhatsApp (Meta – API oficial)
 
-Na Meta (developers.facebook.com / business.facebook.com):
+1. Em **Integrações → WhatsApp** informe: App ID, App Secret, **ID da configuração** (Facebook Login for Business) e gere o token de verificação.
+2. No painel do app da Meta: webhook `https://<seu-domínio>/api/webhooks/whatsapp` + token de verificação; assine `messages, smb_message_echoes, history, smb_app_state_sync, account_update`;
+   domínio em "Domínios permitidos"; "Login com o SDK do JavaScript" ligado.
+3. Em **Conectar WhatsApp**, escolha a unidade e o modo (coexistência ou número novo) e clique em **Conectar WhatsApp Oficial**.
+4. O status "Conectado" só aparece depois que a Meta confirma o número na Cloud API. Detalhes: `docs/WHATSAPP-OFICIAL.md`.
 
-1. Crie um **App** do tipo *Business* e adicione o produto **WhatsApp**.
-2. Vincule (ou crie) a **Conta do WhatsApp Business (WABA)** e adicione o número da unidade. A verificação é por SMS ou ligação, na própria Meta. **Não existe conexão por QR Code na API oficial.**
-3. Crie um **usuário do sistema** no Gerenciador de Negócios com permissões `whatsapp_business_messaging` e `whatsapp_business_management`. Gere um **token permanente**.
-4. Copie o **App Secret** em *Configurações do app → Básico*.
-
-No painel SEU ELIZES IA:
-
-5. **Integrações → WhatsApp**: informe o token, o App Secret e o ID do app. Gere um *verify token*.
-6. Em *WhatsApp → Configuração → Webhook*, na Meta:
-   - URL: `https://SEU_DOMINIO/api/webhooks/whatsapp`.
-   - Verify token: o mesmo informado no painel.
-   - Assine o campo **messages**.
-7. **WhatsApp (menu) → Adicionar número**: unidade, *Phone number ID* e *WABA ID* (ambos na tela *API Setup* da Meta). Clique em **Verificar** para confirmar com uma chamada real à Meta.
-8. **Modelos de mensagem**: crie e aprove na Meta os modelos usados fora da janela de 24h (lembrete, confirmação, "sentimos sua falta"). Eles aparecem na tela WhatsApp, lidos direto da Meta.
+O cadastro manual (Phone Number ID + token de usuário do sistema) continua disponível em **Números WhatsApp → Cadastro manual**.
 
 ## 8. Inteligência artificial (Claude)
 

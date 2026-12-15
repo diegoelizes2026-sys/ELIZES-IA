@@ -406,6 +406,8 @@ model Conversation {
   /// "<whatsappNumberId|none>:<telefone>" — uma conversa por número conectado e cliente
   channelKey     String             @unique
   phone          String
+  /// Nome do contato informado pelo WhatsApp (perfil ou agenda do app sincronizada)
+  contactName    String?
   whatsappNumberId String?          @db.Uuid
   whatsappNumber WhatsAppNumber?    @relation(fields: [whatsappNumberId], references: [id])
   agentId        String?            @db.Uuid
@@ -449,6 +451,8 @@ model Message {
   error          String?
   /// Chave anti-duplicidade para envios automáticos (lembrete, campanha...).
   dedupeKey      String?          @unique
+  /// CLOUD_API (enviada/recebida pela plataforma) | APP_CELULAR (eco do app WhatsApp Business) | HISTORICO (importada na coexistência)
+  origin         String           @default("CLOUD_API")
   createdAt      DateTime         @default(now()) @db.Timestamptz
 
   @@index([conversationId, createdAt])
@@ -633,8 +637,28 @@ model WhatsAppNumber {
   verifiedName   String?
   qualityRating  String?
   tokenEnc       String? // token próprio (opcional); senão usa o token da organização
-  status         String       @default("PENDENTE") // PENDENTE | CONECTADO | ERRO | DESATIVADO
+  /// PENDENTE | CONECTADO | PENDENTE_REGISTRO | ERRO | DESATIVADO | DESCONECTADO
+  status         String       @default("PENDENTE")
   lastCheckAt    DateTime?    @db.Timestamptz
+  /// MANUAL (IDs informados à mão) | EMBEDDED_SIGNUP (cadastro incorporado oficial da Meta)
+  connectionMethod String     @default("MANUAL")
+  /// Coexistência: número continua no app WhatsApp Business do celular (retornado pela Meta)
+  isOnBizApp       Boolean?
+  platformType     String?
+  businessId       String?
+  wabaName         String?
+  connectedAt      DateTime?  @db.Timestamptz
+  connectedById    String?    @db.Uuid
+  lastSyncAt       DateTime?  @db.Timestamptz
+  /// Sincronização de contatos/histórico da coexistência: NAO_SOLICITADA | SOLICITADA | EM_ANDAMENTO | CONCLUIDA | RECUSADA | ERRO
+  contactsSyncStatus String?
+  contactsSyncRequestId String?
+  historySyncStatus  String?
+  historySyncRequestId String?
+  historyProgress    Int?
+  disconnectedAt   DateTime?  @db.Timestamptz
+  disconnectReason String?
+  tokenExpiresAt   DateTime?  @db.Timestamptz
   lastError      String?
   active         Boolean      @default(true)
   defaultAgentId String?      @db.Uuid

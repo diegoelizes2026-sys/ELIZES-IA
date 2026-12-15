@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { prisma } from "@/lib/db";
 import { requireUser } from "@/lib/auth";
-import { getIntegration, type AppBarberConfig, type AppBarberSecrets, type ClaudeConfig, type ClaudeSecrets, type WhatsAppConfig, type WhatsAppSecrets } from "@/lib/integrations";
+import { getIntegration, DEFAULT_GRAPH_VERSION, type AppBarberConfig, type AppBarberSecrets, type ClaudeConfig, type ClaudeSecrets, type WhatsAppConfig, type WhatsAppSecrets } from "@/lib/integrations";
 import { APPBARBER_OPERATIONS, APPBARBER_IMPLEMENTED } from "@/lib/appbarber";
 import { MODELS } from "@/lib/agents";
 import { maskSecret } from "@/lib/crypto";
@@ -31,9 +31,10 @@ export default async function IntegracoesPage() {
       <Card title="WhatsApp Business Platform (Meta)" subtitle="Dados do app da Meta e token de acesso padrão usado pelos números." action={status(wa.row)}>
         <ActionForm action={saveWhatsAppAction} submitLabel="Salvar WhatsApp">
           <div className="grid gap-3 sm:grid-cols-2">
-            <Field label="App ID (opcional)"><Input name="appId" defaultValue={wa.config.appId ?? ""} /></Field>
-            <Field label="Versão da Graph API"><Input name="graphVersion" defaultValue={wa.config.graphVersion ?? "v21.0"} /></Field>
-            <Field label="Token de acesso permanente (usuário do sistema)" hint={saved(wa.secrets.accessToken)}><Input name="accessToken" type="password" autoComplete="off" /></Field>
+            <Field label="App ID" hint="Necessário para o botão “Conectar WhatsApp Oficial” (cadastro incorporado)."><Input name="appId" inputMode="numeric" defaultValue={wa.config.appId ?? ""} /></Field>
+            <Field label="ID da configuração (Facebook Login for Business)" hint="Criada a partir do modelo de Cadastro incorporado do WhatsApp."><Input name="configId" inputMode="numeric" defaultValue={wa.config.configId ?? ""} /></Field>
+            <Field label="Versão da Graph API"><Input name="graphVersion" defaultValue={wa.config.graphVersion ?? DEFAULT_GRAPH_VERSION} /></Field>
+            <Field label="Token permanente de usuário do sistema (opcional)" hint={`${saved(wa.secrets.accessToken)}. Só para números cadastrados manualmente; o cadastro incorporado gera um token por cliente.`}><Input name="accessToken" type="password" autoComplete="off" /></Field>
             <Field label="App Secret" hint={`${saved(wa.secrets.appSecret)}. Usado para validar a assinatura do webhook.`}><Input name="appSecret" type="password" autoComplete="off" /></Field>
             <Field label="Token de verificação do webhook" hint={saved(wa.secrets.verifyToken)}><Input name="verifyToken" type="password" autoComplete="off" /></Field>
             <label className="flex items-center gap-2 self-end pb-2 text-sm"><input type="checkbox" name="genVerify" className="accent-orange-500" /> Gerar um token de verificação aleatório</label>

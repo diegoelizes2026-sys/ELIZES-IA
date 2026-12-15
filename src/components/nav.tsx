@@ -5,11 +5,11 @@ import { useState } from "react";
 import clsx from "clsx";
 import {
   LayoutDashboard, CalendarDays, Users, Scissors, UserRound, Building2, HeartHandshake, Megaphone, Workflow,
-  MessageCircle, Wallet, FileBarChart, Plug, ShieldCheck, ScrollText, Menu, X, LogOut, KeyRound, Bot, Smartphone, UserCog,
+  MessageCircle, Wallet, FileBarChart, Plug, ShieldCheck, ScrollText, Menu, X, LogOut, KeyRound, Bot, Smartphone, UserCog, Link2,
 } from "lucide-react";
 
 export type NavItem = { href: string; label: string; icon: string; badge?: number };
-const ICONS = { LayoutDashboard, CalendarDays, Users, Scissors, UserRound, Building2, HeartHandshake, Megaphone, Workflow, MessageCircle, Wallet, FileBarChart, Plug, ShieldCheck, ScrollText, KeyRound, Bot, Smartphone, UserCog };
+const ICONS = { LayoutDashboard, CalendarDays, Users, Scissors, UserRound, Building2, HeartHandshake, Megaphone, Workflow, MessageCircle, Wallet, FileBarChart, Plug, ShieldCheck, ScrollText, KeyRound, Bot, Smartphone, UserCog, Link2 };
 
 export function Shell({ items, user, logout, children }: { items: NavItem[]; user: { name: string; role: string }; logout: () => Promise<void>; children: React.ReactNode }) {
   const [open, setOpen] = useState(false);
@@ -18,7 +18,10 @@ export function Shell({ items, user, logout, children }: { items: NavItem[]; use
     <nav className="flex flex-1 flex-col gap-0.5 overflow-y-auto px-3 py-4 scroll-thin">
       {items.map((it) => {
         const Icon = ICONS[it.icon as keyof typeof ICONS] ?? LayoutDashboard;
-        const active = it.href === "/" ? path === "/" : path.startsWith(it.href);
+        // O item com o caminho mais específico vence (ex.: /whatsapp/conectar x /whatsapp).
+        const match = (h: string) => (h === "/" ? path === "/" : path === h || path.startsWith(`${h}/`));
+        const best = items.filter((x) => match(x.href)).sort((a, b) => b.href.length - a.href.length)[0];
+        const active = best?.href === it.href;
         return (
           <Link key={it.href} href={it.href} onClick={() => setOpen(false)}
             className={clsx("flex items-center gap-3 rounded-xl px-3 py-2 text-sm transition",
@@ -57,18 +60,18 @@ export function Shell({ items, user, logout, children }: { items: NavItem[]; use
   );
   return (
     <div className="flex min-h-screen">
-      <aside className="sticky top-0 hidden h-screen w-64 shrink-0 flex-col border-r border-ink-800 bg-ink-900 lg:flex">{brand}{nav}{footer}</aside>
+      <aside className="theme-dark sticky top-0 hidden h-screen w-64 shrink-0 flex-col border-r border-ink-800 bg-ink-900 lg:flex">{brand}{nav}{footer}</aside>
       {open && (
         <div className="fixed inset-0 z-40 lg:hidden">
           <div className="absolute inset-0 bg-black/70" onClick={() => setOpen(false)} />
-          <aside className="absolute inset-y-0 left-0 flex w-72 flex-col bg-ink-900">
+          <aside className="theme-dark absolute inset-y-0 left-0 flex w-72 flex-col bg-ink-900">
             <button className="absolute right-3 top-4 text-ink-300" onClick={() => setOpen(false)} aria-label="Fechar menu"><X /></button>
             {brand}{nav}{footer}
           </aside>
         </div>
       )}
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-30 flex items-center gap-3 border-b border-ink-800 bg-ink-950/90 px-4 py-3 backdrop-blur lg:hidden">
+        <header className="sticky top-0 z-30 flex items-center gap-3 border-b border-ink-800 bg-ink-900/90 px-4 py-3 backdrop-blur lg:hidden">
           <button onClick={() => setOpen(true)} aria-label="Abrir menu" className="text-white"><Menu /></button>
           <span className="text-sm font-extrabold tracking-wide">SEU ELIZES <span className="text-brand-400">IA</span></span>
         </header>

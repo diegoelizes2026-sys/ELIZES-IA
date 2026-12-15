@@ -3,11 +3,11 @@ import {
   ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip, CartesianGrid, Legend, PieChart, Pie, Cell, LineChart, Line, AreaChart, Area,
 } from "recharts";
 
-const AXIS = { stroke: "#5c5c66", fontSize: 11, tickLine: false, axisLine: false } as const;
-const GRID = <CartesianGrid stroke="#222226" vertical={false} />;
-const TIP = { contentStyle: { background: "#111113", border: "1px solid #2e2e33", borderRadius: 12, fontSize: 12 }, labelStyle: { color: "#fff" }, cursor: { fill: "rgba(243,107,0,0.06)" } };
+const AXIS = { stroke: "#8a8a93", fontSize: 11, tickLine: false, axisLine: false } as const;
+const GRID = <CartesianGrid stroke="#e6e6ea" vertical={false} />;
+const TIP = { contentStyle: { background: "#ffffff", border: "1px solid #e6e6ea", color: "#17171a", borderRadius: 12, fontSize: 12 }, labelStyle: { color: "#17171a" }, cursor: { fill: "rgba(243,107,0,0.06)" } };
 const money = (v: number) => v.toLocaleString("pt-BR", { style: "currency", currency: "BRL", maximumFractionDigits: 0 });
-const ORANGE = "#f36b00", ORANGE_SOFT = "#ffb57a", WHITE = "#e5e5e5", GRAY = "#5c5c66";
+const ORANGE = "#f36b00", ORANGE_SOFT = "#ffb57a", WHITE = "#3f3f48", GRAY = "#c4c4cc";
 
 function Empty({ h }: { h: number }) {
   return <div style={{ height: h }} className="grid place-items-center text-sm text-ink-400">Sem dados no período.</div>;
@@ -69,7 +69,7 @@ export function CampaignChart({ data }: { data: { name: string; contatados: numb
   return (
     <ResponsiveContainer width="100%" height={240}>
       <BarChart data={data} layout="vertical" margin={{ left: 10 }}>
-        <CartesianGrid stroke="#222226" horizontal={false} />
+        <CartesianGrid stroke="#e6e6ea" horizontal={false} />
         <XAxis type="number" {...AXIS} allowDecimals={false} />
         <YAxis type="category" dataKey="name" {...AXIS} width={120} />
         <Tooltip {...TIP} />

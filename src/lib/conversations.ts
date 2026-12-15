@@ -7,6 +7,7 @@ import { isOptOutMessage, sendWhatsApp, getOrCreateConversation, findClient } fr
 import { formatTimeBR, formatDateBR } from "./time";
 import { logIntegration } from "./integrations";
 import { runFlows } from "./flows";
+import { handleMessageEcho, handleHistory, handleStateSync, handleAccountUpdate, describeMessage, type WaContentMessage, type HistoryItem, type StateSyncItem, type AccountUpdate } from "./wa-coexistence";
 
 export async function handoffToHuman(conversationId: string, reason: string) {
   const c = await prisma.conversation.update({
@@ -16,12 +17,18 @@ export async function handoffToHuman(conversationId: string, reason: string) {
   await audit({ type: "IA" }, "conversa.transferir_humano", "Conversation", conversationId, { motivo: reason.slice(0, 500) }, c.unitId);
 }
 
-type WaInbound = {
-  from: string; id: string; timestamp?: string; type: string;
-  text?: { body: string }; button?: { text: string }; interactive?: { button_reply?: { title: string }; list_reply?: { title: string } };
-};
 type WaStatus = { id: string; status: string; errors?: { title?: string; message?: string }[] };
-export type WaPayload = { entry?: { changes?: { value?: { metadata?: { phone_number_id?: string }; messages?: WaInbound[]; statuses?: WaStatus[]; contacts?: { wa_id: string; profile?: { name?: string } }[] } }[] }[] };
+type WaValue = {
+  messaging_product?: string;
+  metadata?: { phone_number_id?: string; display_phone_number?: string };
+  messages?: WaContentMessage[];
+  statuses?: WaStatus[];
+  contacts?: { wa_id?: string; user_id?: string; profile?: { name?: string } }[];
+  message_echoes?: WaContentMessage[];
+  history?: HistoryItem[];
+  state_sync?: StateSyncItem[];
+} & AccountUpdate;
+export type WaPayload = { object?: string; entry?: { id?: string; changes?: { field?: string; value?: WaValue }[] }[] };
 
 export function payloadNumberIds(payload: WaPayload) {
   const ids = new Set<string>();
@@ -29,9 +36,19 @@ export function payloadNumberIds(payload: WaPayload) {
   return [...ids];
 }
 
+/** IDs de WABA presentes no payload (account_update pode vir sem phone_number_id). */
+export function payloadWabaIds(payload: WaPayload) {
+  const ids = new Set<string>();
+  for (const e of payload.entry ?? []) {
+    if (e.id) ids.add(e.id);
+    for (const c of e.changes ?? []) if (c.value?.waba_info?.waba_id) ids.add(c.value.waba_info.waba_id);
+  }
+  return [...ids];
+}
+
 /** Processa o payload do webhook da Meta. Idempotente (waMessageId é único). */
 export async function processWebhookPayload(payload: WaPayload, now = new Date()) {
-  const stats = { messages: 0, statuses: 0, duplicates: 0, unknownNumber: 0 };
+  const stats = { messages: 0, statuses: 0, duplicates: 0, unknownNumber: 0, echoes: 0, history: 0, contacts: 0, skipped: 0, accountEvents: 0 };
   for (const entry of payload.entry ?? []) {
     for (const change of entry.changes ?? []) {
       const v = change.value ?? {};
@@ -43,16 +60,44 @@ export async function processWebhookPayload(payload: WaPayload, now = new Date()
         });
         if (r.count) stats.statuses++;
       }
-      if (!v.messages?.length) continue;
+
+      if (change.field === "account_update" || v.event) {
+        const wabaId = v.waba_info?.waba_id ?? entry.id;
+        const numbers = wabaId ? await prisma.whatsAppNumber.findMany({ where: { wabaId } }) : [];
+        if (numbers.length) { await handleAccountUpdate(numbers, v, now); stats.accountEvents++; }
+        continue;
+      }
+
+      const hasContent = v.messages?.length || v.message_echoes?.length || v.history?.length || v.state_sync?.length;
+      if (!hasContent) continue;
       const number = v.metadata?.phone_number_id ? await prisma.whatsAppNumber.findUnique({ where: { phoneNumberId: v.metadata.phone_number_id } }) : null;
-      if (!number) { stats.unknownNumber += v.messages.length; continue; }
-      for (const m of v.messages) {
+      if (!number || !number.active) { stats.unknownNumber += (v.messages?.length ?? 0) + (v.message_echoes?.length ?? 0); continue; }
+
+      for (const echo of v.message_echoes ?? []) {
+        const r = await handleMessageEcho(number, echo, now);
+        if (r === "stored") stats.echoes++; else if (r === "duplicate") stats.duplicates++; else stats.skipped++;
+      }
+      for (const h of v.history ?? []) {
+        const r = await handleHistory(number, h, now);
+        stats.history += r.stored; stats.duplicates += r.duplicates; stats.skipped += r.skipped;
+      }
+      if (v.state_sync?.length) stats.contacts += await handleStateSync(number, v.state_sync, now);
+
+      for (const m of v.messages ?? []) {
         if (await prisma.message.findUnique({ where: { waMessageId: m.id } })) { stats.duplicates++; continue; }
+        const phone = m.from ? normalizePhone(m.from) ?? m.from : null;
+        if (!phone) {
+          // Usuário identificado apenas pelo ID de usuário da Meta (sem telefone): não há como responder pela Cloud API com segurança.
+          await logIntegration(number.organizationId, "WHATSAPP", "warn", "Mensagem recebida sem telefone (apenas ID de usuário da Meta); não processada", { id: m.id }, number.id);
+          stats.skipped++; continue;
+        }
+        const unsupported = m.type === "unsupported" || m.errors?.some((e) => e.code === 131051 || e.code === 131060);
         await handleInboundMessage({
           number,
-          phone: normalizePhone(m.from) ?? m.from,
+          phone,
           waMessageId: m.id,
-          body: m.text?.body ?? m.button?.text ?? m.interactive?.button_reply?.title ?? m.interactive?.list_reply?.title ?? `[mensagem do tipo ${m.type} — peça para o cliente escrever em texto]`,
+          body: m.text?.body ?? m.button?.text ?? m.interactive?.button_reply?.title ?? m.interactive?.list_reply?.title
+            ?? (unsupported ? "[Tipo de mensagem não suportado pela API do WhatsApp]" : `${describeMessage(m)} — peça para o cliente escrever em texto`),
           profileName: v.contacts?.find((c) => c.wa_id === m.from)?.profile?.name,
           at: m.timestamp ? new Date(Number(m.timestamp) * 1000) : now,
         }, now);
@@ -91,6 +136,7 @@ export async function handleInboundMessage(
     where: { id: conv.id },
     data: {
       lastInboundAt: m.at, lastMessageAt: m.at, unread: { increment: 1 },
+      ...(m.profileName && !conv.contactName ? { contactName: m.profileName.slice(0, 120) } : {}),
       ...(!conv.unitId && m.number.unitId ? { unitId: m.number.unitId } : {}),
       ...(reopened ? { status: "NOVA", humanControl: false, assignedUserId: null, handoffReason: null } : {}),
     },

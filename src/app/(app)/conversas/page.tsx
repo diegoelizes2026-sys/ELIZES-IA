@@ -1,7 +1,7 @@
 import Link from "next/link";
 import clsx from "clsx";
 import type { ConversationStatus, Prisma } from "@prisma/client";
-import { Bot, UserRound, Search } from "lucide-react";
+import { Bot, UserRound, Search, Smartphone } from "lucide-react";
 import { prisma } from "@/lib/db";
 import { requireUser } from "@/lib/auth";
 import { visibleUnits, shortUnit } from "@/lib/scope";
@@ -22,6 +22,8 @@ const STATUS: { key: ConversationStatus; label: string; color: BadgeColor }[] = 
 ];
 const statusMeta = (s: ConversationStatus) => STATUS.find((x) => x.key === s)!;
 
+const initials = (name?: string | null) => (name ? name.trim().split(/\s+/).slice(0, 2).map((w) => w[0]?.toUpperCase()).join("") : "#");
+
 type SP = { status?: string; unidade?: string; atendente?: string; q?: string; etiqueta?: string; c?: string; aba?: string };
 
 export default async function ConversasPage({ searchParams }: { searchParams: Promise<SP> }) {
@@ -36,7 +38,7 @@ export default async function ConversasPage({ searchParams }: { searchParams: Pr
     organizationId: user.organizationId,
     AND: [
       { OR: [{ unitId: { in: unitIds } }, ...(sp.unidade ? [] : [{ unitId: null }])] },
-      ...(q ? [{ OR: [{ client: { name: { contains: q, mode: "insensitive" as const } } }, ...(digits && digits.length >= 4 ? [{ phone: { contains: digits } }] : [])] }] : []),
+      ...(q ? [{ OR: [{ client: { name: { contains: q, mode: "insensitive" as const } } }, { contactName: { contains: q, mode: "insensitive" as const } }, ...(digits && digits.length >= 4 ? [{ phone: { contains: digits } }] : [])] }] : []),
     ],
     ...(sp.status && STATUS.some((s) => s.key === sp.status) ? { status: sp.status as ConversationStatus } : { status: { not: "FINALIZADA" as const } }),
     ...(sp.atendente ? { assignedUserId: sp.atendente === "eu" ? user.id : sp.atendente } : {}),
@@ -73,6 +75,7 @@ export default async function ConversasPage({ searchParams }: { searchParams: Pr
     return `/conversas?${p.toString()}`;
   };
   const mine = selected?.assignedUserId === user.id && selected.humanControl;
+  const windowOpen = Boolean(selected?.lastInboundAt && Date.now() - selected.lastInboundAt.getTime() < 24 * 3600000);
 
   return (
     <div>
@@ -140,20 +143,26 @@ export default async function ConversasPage({ searchParams }: { searchParams: Pr
           <div className="grid gap-4 lg:grid-cols-[340px_1fr]">
             <div className={clsx("overflow-hidden rounded-2xl border border-ink-700 bg-ink-850", selected && "hidden lg:block")}>
               <ul className="scroll-thin max-h-[70vh] divide-y divide-ink-800 overflow-y-auto">
-                {convs.length === 0 && <li className="p-6 text-center text-sm text-ink-400">Nenhuma conversa. As mensagens chegam pelo webhook do WhatsApp oficial (configure em WhatsApp).</li>}
+                {convs.length === 0 && <li className="p-6 text-center text-sm text-ink-400">Nenhuma conversa. As mensagens chegam pelo webhook do WhatsApp oficial (conecte em “Conectar WhatsApp”).</li>}
                 {convs.map((c) => {
                   const st = statusMeta(c.status);
                   return (
                     <li key={c.id}>
                       <Link href={link({ c: c.id })} className={clsx("block px-3 py-3 hover:bg-ink-800", selected?.id === c.id && "bg-ink-800")}>
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="truncate text-sm font-medium text-white">{c.client?.name ?? formatPhone(c.phone)}</span>
-                          <span className="shrink-0 text-[11px] text-ink-400">{c.lastMessageAt ? formatTimeBR(c.lastMessageAt) : ""}</span>
+                        <div className="flex items-start gap-2.5">
+                          <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-brand-500/15 text-sm font-bold text-brand-300">{initials(c.client?.name ?? c.contactName)}</span>
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className={clsx("truncate text-sm text-white", c.unread > 0 ? "font-bold" : "font-medium")}>{c.client?.name ?? c.contactName ?? formatPhone(c.phone)}</span>
+                              <span className={clsx("shrink-0 text-[11px]", c.unread > 0 ? "font-semibold text-brand-400" : "text-ink-400")}>{c.lastMessageAt ? formatTimeBR(c.lastMessageAt) : ""}</span>
+                            </div>
+                            <p className="mt-0.5 truncate text-xs text-ink-400">{c.messages[0] ? `${c.messages[0].direction === "OUT" ? (c.messages[0].author === "IA" ? "IA: " : "Você: ") : ""}${c.messages[0].body}` : "—"}</p>
+                          </div>
                         </div>
-                        <p className="mt-0.5 truncate text-xs text-ink-400">{c.messages[0]?.body ?? "—"}</p>
                         <div className="mt-1.5 flex flex-wrap items-center gap-1">
                           <Badge color={st.color}>{st.label}</Badge>
-                          {!c.humanControl && c.agent && <Badge color="orange"><Bot className="mr-1 h-3 w-3" />IA</Badge>}
+                          {c.humanControl ? <Badge color="gray"><UserRound className="mr-1 h-3 w-3" />Humano</Badge> : c.agent && <Badge color="orange"><Bot className="mr-1 h-3 w-3" />IA</Badge>}
+                          {c.messages[0]?.origin === "APP_CELULAR" && <Badge color="blue"><Smartphone className="mr-1 h-3 w-3" />Celular</Badge>}
                           {c.assignedUser && <Badge color="gray">{c.assignedUser.name.split(" ")[0]}</Badge>}
                           {c.unit && <span className="text-[11px] text-ink-400">{shortUnit(c.unit.name)}</span>}
                           {c.tags.slice(0, 2).map((t) => <Badge key={t.tagId} color={t.tag.color as BadgeColor}>{t.tag.name}</Badge>)}
@@ -172,11 +181,14 @@ export default async function ConversasPage({ searchParams }: { searchParams: Pr
                   <div className="flex flex-wrap items-center justify-between gap-2 border-b border-ink-700 px-4 py-3">
                     <div>
                       <Link href={link({ c: undefined })} className="mr-2 text-xs text-brand-400 lg:hidden">← voltar</Link>
-                      <span className="font-semibold text-white">{selected.client?.name ?? "Contato não cadastrado"}</span>
+                      <span className="font-semibold text-white">{selected.client?.name ?? selected.contactName ?? "Contato não cadastrado"}</span>
                       <span className="ml-2 text-xs text-ink-400">{formatPhone(selected.phone)}</span>
                       <div className="mt-0.5 text-xs text-ink-400">
                         {selected.humanControl ? <>Atendimento humano{selected.assignedUser ? `: ${selected.assignedUser.name}` : " (na fila)"}</> : <>IA: {selected.agent?.name ?? "nenhum agente"}</>}
                         {selected.handoffReason && <> · motivo: {selected.handoffReason}</>}
+                      </div>
+                      <div className={clsx("mt-0.5 text-[11px]", windowOpen ? "text-emerald-300" : "text-ink-400")}>
+                        {windowOpen ? `Janela de 24h aberta até ${formatDateTimeBR(new Date(selected.lastInboundAt!.getTime() + 24 * 3600000))}` : "Janela de 24h fechada: só modelos aprovados pela Meta podem ser enviados"}
                       </div>
                     </div>
                     <Badge color={statusMeta(selected.status).color}>{statusMeta(selected.status).label}</Badge>
@@ -189,6 +201,8 @@ export default async function ConversasPage({ searchParams }: { searchParams: Pr
                           <div className="mb-0.5 text-[10px] uppercase tracking-wide text-ink-400">
                             {m.direction === "IN" ? "Cliente" : m.author === "IA" ? "IA" : m.author === "USUARIO" ? m.user?.name ?? "Atendente" : "Sistema"}
                             {m.templateName && ` · modelo ${m.templateName}`}
+                            {m.origin === "APP_CELULAR" && " · enviada pelo celular"}
+                            {m.origin === "HISTORICO" && " · histórico importado"}
                           </div>
                           <p className="whitespace-pre-wrap">{m.body}</p>
                           <div className="mt-1 text-right text-[10px] text-ink-400">
@@ -210,7 +224,7 @@ export default async function ConversasPage({ searchParams }: { searchParams: Pr
                 <div className="space-y-4">
                   <Card title="Ações">
                     <div className="space-y-3">
-                      {!mine && <ActionForm action={assumeAction} submitLabel="Assumir atendimento"><input type="hidden" name="id" value={selected.id} /></ActionForm>}
+                      {!mine && <ActionForm action={assumeAction} submitLabel={selected.humanControl ? "Assumir atendimento" : "Pausar IA e assumir"}><input type="hidden" name="id" value={selected.id} /></ActionForm>}
                       <ActionForm action={transferAction} submitLabel="Transferir" variant="secondary">
                         <input type="hidden" name="id" value={selected.id} />
                         <Select name="userId" defaultValue=""><option value="">Fila (qualquer atendente)</option>{users.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}</Select>

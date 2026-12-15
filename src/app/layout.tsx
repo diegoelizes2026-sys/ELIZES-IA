@@ -5,7 +5,7 @@ export const metadata: Metadata = {
   title: "SEU ELIZES IA",
   description: "Gestão, atendimento e recuperação de clientes",
 };
-export const viewport: Viewport = { themeColor: "#050505", width: "device-width", initialScale: 1 };
+export const viewport: Viewport = { themeColor: "#1c1c20", width: "device-width", initialScale: 1 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (

@@ -7,6 +7,7 @@ import { audit } from "@/lib/audit";
 import { encryptJson } from "@/lib/crypto";
 import { checkNumberStatus } from "@/lib/whatsapp";
 import { ForbiddenError } from "@/lib/permissions";
+import { refreshNumber, registerPhoneNumber, requestCoexistenceSync, disconnectNumber } from "@/lib/meta-signup";
 
 async function own(id: string) {
   const user = await assertUser("numbers.manage");
@@ -59,4 +60,41 @@ export async function toggleNumberAction(_: ActionState, fd: FormData) {
     await audit({ type: "USUARIO", userId: user.id }, n.active ? "whatsapp.numero.desativar" : "whatsapp.numero.ativar", "WhatsAppNumber", n.id);
     return n.active ? "Número desativado (mensagens recebidas nele serão ignoradas)." : "Número reativado. Verifique a conexão.";
   }, "/whatsapp");
+}
+
+// ---- Conexão oficial (Cadastro incorporado) ----
+export async function refreshOfficialAction(_: ActionState, fd: FormData) {
+  return run(async () => {
+    const { user, n } = await own(str(fd, "id"));
+    const r = await refreshNumber(n.id);
+    await audit({ type: "USUARIO", userId: user.id }, "whatsapp.atualizar_status", "WhatsAppNumber", n.id);
+    return r.status === "CONECTADO" ? "Status confirmado pela Meta: conectado à Cloud API." : `A Meta retornou: ${r.platformType ?? "sem plataforma"} (${r.status}).`;
+  }, ["/whatsapp", "/whatsapp/conectar"]);
+}
+
+export async function registerOfficialAction(_: ActionState, fd: FormData) {
+  return run(async () => {
+    const { user, n } = await own(str(fd, "id"));
+    const r = await registerPhoneNumber(n.id, str(fd, "pin"), user.id);
+    return r.status === "CONECTADO" ? "Número registrado e confirmado pela Meta." : `Registro enviado; a Meta ainda retorna ${r.platformType ?? "—"}. Atualize em alguns minutos.`;
+  }, ["/whatsapp", "/whatsapp/conectar"]);
+}
+
+export async function syncOfficialAction(_: ActionState, fd: FormData) {
+  return run(async () => {
+    const { user, n } = await own(str(fd, "id"));
+    const r = await requestCoexistenceSync(n.id, user.id);
+    return `Contatos: ${r.contacts} · Histórico: ${r.history}. O conteúdo chega aos poucos pelo webhook.`;
+  }, ["/whatsapp", "/whatsapp/conectar"]);
+}
+
+export async function disconnectOfficialAction(_: ActionState, fd: FormData) {
+  return run(async () => {
+    const { user, n } = await own(str(fd, "id"));
+    if (str(fd, "confirm") !== "on") throw new Error("Marque a confirmação para desconectar.");
+    const r = await disconnectNumber(n.id, user.id);
+    return r.coexistence
+      ? "Desconectado desta plataforma. Para encerrar a coexistência na Meta, no celular: WhatsApp Business → Configurações → Conta → Plataforma comercial → Desconectar."
+      : `Desconectado desta plataforma${r.unsubscribed ? " e webhooks cancelados na Meta" : ""}.`;
+  }, ["/whatsapp", "/whatsapp/conectar"]);
 }

@@ -2,7 +2,7 @@
 import { assertUser } from "@/lib/auth";
 import { run, str, type ActionState } from "@/lib/action";
 import { audit } from "@/lib/audit";
-import { getIntegration, saveIntegration, setIntegrationStatus, logIntegration, type ClaudeSecrets } from "@/lib/integrations";
+import { getIntegration, saveIntegration, setIntegrationStatus, logIntegration, type ClaudeSecrets, DEFAULT_GRAPH_VERSION } from "@/lib/integrations";
 import { appBarber } from "@/lib/appbarber";
 import { MODELS } from "@/lib/agents";
 import Anthropic from "@anthropic-ai/sdk";
@@ -11,14 +11,17 @@ import { randomToken } from "@/lib/crypto";
 export async function saveWhatsAppAction(_: ActionState, fd: FormData) {
   return run(async () => {
     const user = await assertUser("integrations.manage");
-    const graphVersion = str(fd, "graphVersion") || "v21.0";
-    if (!/^v\d+\.\d+$/.test(graphVersion)) throw new Error("Versão da Graph API inválida (ex.: v21.0).");
+    const graphVersion = str(fd, "graphVersion") || DEFAULT_GRAPH_VERSION;
+    if (!/^v\d+\.\d+$/.test(graphVersion)) throw new Error("Versão da Graph API inválida (ex.: v27.0).");
+    const appId = str(fd, "appId"), configId = str(fd, "configId");
+    if (appId && !/^\d{5,30}$/.test(appId)) throw new Error("App ID inválido (somente números, copiado do painel do app na Meta).");
+    if (configId && !/^\d{5,30}$/.test(configId)) throw new Error("ID de configuração inválido (somente números: Facebook Login for Business → Configurações).");
     const verifyToken = fd.get("genVerify") === "on" ? randomToken().slice(0, 32) : str(fd, "verifyToken");
-    await saveIntegration(user.organizationId, "WHATSAPP", { graphVersion, appId: str(fd, "appId") || undefined }, {
+    await saveIntegration(user.organizationId, "WHATSAPP", { graphVersion, appId: appId || undefined, configId: configId || undefined }, {
       accessToken: str(fd, "accessToken"), appSecret: str(fd, "appSecret"), verifyToken,
     });
     const { secrets } = await getIntegration<Record<string, unknown>, Record<string, string>>(user.organizationId, "WHATSAPP");
-    await setIntegrationStatus(user.organizationId, "WHATSAPP", secrets.accessToken && secrets.appSecret && secrets.verifyToken ? "OK" : "NAO_CONFIGURADA");
+    await setIntegrationStatus(user.organizationId, "WHATSAPP", secrets.appSecret && secrets.verifyToken && (secrets.accessToken || (appId && configId)) ? "OK" : "NAO_CONFIGURADA");
     await audit({ type: "USUARIO", userId: user.id }, "integracao.whatsapp.salvar", "Integration", "WHATSAPP");
     return fd.get("genVerify") === "on" ? `Salvo. Novo token de verificação: ${verifyToken} (copie agora para o painel da Meta; ele não será exibido novamente).` : "Configuração do WhatsApp salva.";
   }, "/integracoes");

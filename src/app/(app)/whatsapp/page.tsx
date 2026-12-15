@@ -10,7 +10,7 @@ import { PageHeader, Card, Badge, Input, Select, Field, Alert, Table, Td, type B
 import { ActionForm } from "@/components/action-form";
 import { saveNumberAction, checkNumberAction, toggleNumberAction } from "./actions";
 
-const STATUS_COLOR: Record<string, BadgeColor> = { CONECTADO: "green", PENDENTE: "yellow", ERRO: "red", DESATIVADO: "gray" };
+const STATUS_COLOR: Record<string, BadgeColor> = { CONECTADO: "green", PENDENTE: "yellow", PENDENTE_REGISTRO: "yellow", ERRO: "red", DESATIVADO: "gray", DESCONECTADO: "gray" };
 
 export default async function WhatsAppPage({ searchParams }: { searchParams: Promise<{ modelos?: string; editar?: string }> }) {
   const sp = await searchParams;
@@ -36,7 +36,9 @@ export default async function WhatsAppPage({ searchParams }: { searchParams: Pro
 
   return (
     <div className="space-y-6">
-      <PageHeader title="WhatsApp" subtitle="Números conectados pela API oficial do WhatsApp Business (Cloud API da Meta). Um ou mais números por unidade." />
+      <PageHeader title="Números WhatsApp" subtitle="Números conectados pela API oficial do WhatsApp Business (Cloud API da Meta). Um ou mais números por unidade.">
+        <Link href="/whatsapp/conectar" className="rounded-xl bg-brand-500 px-4 py-2 text-sm font-semibold text-black hover:bg-brand-400">Conectar WhatsApp Oficial</Link>
+      </PageHeader>
 
       <Alert color="blue" title="Como funciona a conexão">
         A conexão é feita pela <b>API oficial</b>: cada número é registrado na sua conta WhatsApp Business (WABA) no Meta Business Manager e aqui você informa o
@@ -51,7 +53,7 @@ export default async function WhatsAppPage({ searchParams }: { searchParams: Pro
           <Field label="URL de retorno (callback)"><Input readOnly value={webhookUrl} /></Field>
           <Field label="Token de verificação"><Input readOnly value={wa.secrets.verifyToken ? "configurado (em Integrações)" : "não configurado"} /></Field>
         </div>
-        <p className="mt-2 text-xs text-ink-400">Assine o campo <b>messages</b> do WhatsApp Business Account. A URL precisa ser HTTPS pública{appUrl.startsWith("http://localhost") ? " — em desenvolvimento (localhost) a Meta não consegue entregar mensagens" : ""}.</p>
+        <p className="mt-2 text-xs text-ink-400">Assine os campos <b>messages</b> e, para coexistência, <b>smb_message_echoes, history, smb_app_state_sync, account_update</b>. A URL precisa ser HTTPS pública{appUrl.startsWith("http://localhost") ? " — em desenvolvimento (localhost) a Meta não consegue entregar mensagens" : ""}.</p>
       </Card>
 
       <div className="grid gap-4 lg:grid-cols-2">
@@ -104,7 +106,7 @@ export default async function WhatsAppPage({ searchParams }: { searchParams: Pro
         </Card>
       )}
 
-      <Card title={editing ? `Editar ${editing.label}` : "Conectar número"} className="max-w-3xl">
+      <Card title={editing ? `Editar ${editing.label}` : "Cadastro manual (avançado)"} subtitle={editing ? undefined : "Prefira o botão “Conectar WhatsApp Oficial”. Use este formulário só se você já tem Phone Number ID, WABA ID e token de usuário do sistema."} className="max-w-3xl">
         <ActionForm action={saveNumberAction} submitLabel={editing ? "Salvar" : "Cadastrar número"} resetOnSuccess={!editing}>
           {editing && <input type="hidden" name="id" value={editing.id} />}
           <div className="grid gap-3 sm:grid-cols-2">

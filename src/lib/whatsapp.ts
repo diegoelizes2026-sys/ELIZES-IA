@@ -3,7 +3,7 @@
 import crypto from "node:crypto";
 import { Prisma, type WhatsAppNumber } from "@prisma/client";
 import { prisma } from "./db";
-import { getIntegration, logIntegration, type WhatsAppConfig, type WhatsAppSecrets } from "./integrations";
+import { getIntegration, logIntegration, DEFAULT_GRAPH_VERSION, type WhatsAppConfig, type WhatsAppSecrets } from "./integrations";
 import { decryptJson, timingSafeEqualStr } from "./crypto";
 import { phoneVariants } from "./phone";
 
@@ -20,7 +20,7 @@ export class WhatsAppError extends Error {
 
 async function orgApp(organizationId: string) {
   const { config, secrets } = await getIntegration<WhatsAppConfig, WhatsAppSecrets>(organizationId, "WHATSAPP");
-  return { config, secrets, version: config.graphVersion || "v21.0" };
+  return { config, secrets, version: config.graphVersion || DEFAULT_GRAPH_VERSION };
 }
 
 async function tokenFor(n: Pick<WhatsAppNumber, "organizationId" | "tokenEnc">) {

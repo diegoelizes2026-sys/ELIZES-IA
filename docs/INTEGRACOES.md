@@ -4,6 +4,8 @@ Regra geral: **nenhuma integração é simulada**. Quando uma credencial falta o
 
 ## 1. WhatsApp – Meta Cloud API (oficial)
 
+> Conexão pelo botão oficial (Cadastro incorporado + Coexistência): ver `docs/WHATSAPP-OFICIAL.md`.
+
 Base: `https://graph.facebook.com/{versão}`. A versão padrão é `v21.0`, configurável em Integrações.
 
 | Uso | Chamada |

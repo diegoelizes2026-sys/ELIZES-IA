@@ -1,26 +1,57 @@
 @import "tailwindcss";
 
+/* Tema claro (área de trabalho) com detalhes laranja Seu Elizes.
+   A escala "ink" é semântica: 950 = fundo, 850 = cartões, 700 = bordas, 400/300 = textos secundários.
+   "white" = cor do texto principal. A barra lateral usa .theme-dark (grafite). */
 @theme {
-  --color-ink-950: #050505;
-  --color-ink-900: #0b0b0c;
-  --color-ink-850: #111113;
-  --color-ink-800: #17171a;
-  --color-ink-700: #222226;
-  --color-ink-600: #2e2e33;
-  --color-ink-400: #8a8a93;
-  --color-ink-300: #b4b4bc;
-  --color-brand-300: #ffb57a;
-  --color-brand-400: #ff8a2b;
+  --color-ink-950: #f5f5f6;
+  --color-ink-900: #ffffff;
+  --color-ink-850: #ffffff;
+  --color-ink-800: #f1f1f3;
+  --color-ink-700: #e5e5e9;
+  --color-ink-600: #d4d4da;
+  --color-ink-400: #6b6b76;
+  --color-ink-300: #3f3f48;
+  --color-white: #17171a;
+  --color-brand-100: #7a3300;
+  --color-brand-300: #b34b00;
+  --color-brand-400: #db5f00;
   --color-brand-500: #f36b00;
   --color-brand-600: #d45d00;
+  --color-emerald-200: #065f46;
+  --color-emerald-300: #047857;
+  --color-red-200: #991b1b;
+  --color-red-300: #b91c1c;
+  --color-sky-200: #075985;
+  --color-sky-300: #0369a1;
+  --color-yellow-200: #854d0e;
   --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
 }
 
-html, body { background: var(--color-ink-950); color: #f5f5f5; }
+/* Grafite: barra lateral e menus */
+.theme-dark {
+  --color-ink-950: #121215;
+  --color-ink-900: #1c1c20;
+  --color-ink-850: #222226;
+  --color-ink-800: #2a2a2f;
+  --color-ink-700: #34343a;
+  --color-ink-600: #45454c;
+  --color-ink-400: #9a9aa3;
+  --color-ink-300: #c8c8cf;
+  --color-white: #ffffff;
+  --color-brand-300: #ffb57a;
+  --color-brand-400: #ff8a2b;
+  color: #f5f5f5;
+  color-scheme: dark;
+}
+
+html, body { background: var(--color-ink-950); color: #17171a; }
 body { -webkit-font-smoothing: antialiased; }
 ::selection { background: var(--color-brand-500); color: #000; }
 
-input, select, textarea { color-scheme: dark; }
+input, select, textarea { color-scheme: light; }
+section.rounded-2xl { box-shadow: 0 1px 2px rgb(16 16 20 / 0.04); }
 
 .scroll-thin::-webkit-scrollbar { width: 6px; height: 6px; }
-.scroll-thin::-webkit-scrollbar-thumb { background: #2e2e33; border-radius: 6px; }
+.scroll-thin::-webkit-scrollbar-thumb { background: #d4d4da; border-radius: 6px; }
+.theme-dark .scroll-thin::-webkit-scrollbar-thumb { background: #45454c; }
