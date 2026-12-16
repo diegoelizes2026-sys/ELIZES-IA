@@ -64,7 +64,7 @@ export default async function IntegracoesPage() {
         <div className="mt-4">
           <ActionForm action={saveAppBarberAction} submitLabel="Salvar AppBarber">
             <div className="grid gap-3 sm:grid-cols-3">
-              <Field label="URL da API"><Input name="baseUrl" defaultValue={ab.config.baseUrl ?? APPBARBER_DEFAULT_BASE} /></Field>
+              <Field label="URL da API" hint="Padrão: https://api.appbarber.com. Usando a ponte com IP fixo, coloque aqui o endereço da ponte."><Input name="baseUrl" defaultValue={ab.config.baseUrl ?? APPBARBER_DEFAULT_BASE} /></Field>
               <Field label="Chave da API (X-API-Key)" hint={saved(ab.secrets.apiKey)}><Input name="apiKey" type="password" autoComplete="new-password" /></Field>
               <Field label="Sincronização automática" hint="Catálogo e cancelamentos. Cada sincronização gasta requisições pagas.">
                 <Select name="syncIntervalMin" defaultValue={String(ab.config.syncIntervalMin ?? 0)}>

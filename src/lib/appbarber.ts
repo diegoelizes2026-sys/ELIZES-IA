@@ -67,7 +67,7 @@ async function call<T>(organizationId: string, path: string, opts: { method?: "G
   try {
     res = await fetch(url, {
       method: opts.method ?? "GET",
-      headers: { "X-API-Key": secrets.apiKey, Accept: "application/json", ...(opts.body ? { "Content-Type": "application/json" } : {}) },
+      headers: { "X-API-Key": secrets.apiKey, Accept: "application/json", "ngrok-skip-browser-warning": "1", ...(opts.body ? { "Content-Type": "application/json" } : {}) },
       body: opts.body ? JSON.stringify(opts.body) : undefined,
       signal: AbortSignal.timeout(15000),
       cache: "no-store",
@@ -92,7 +92,7 @@ async function call<T>(organizationId: string, path: string, opts: { method?: "G
 /** IP de saída como o próprio servidor do AppBarber (Cloudflare) o vê — sem serviço de terceiros. */
 async function egressIp(baseUrl?: string): Promise<string | null> {
   try {
-    const res = await fetch(new URL("/cdn-cgi/trace", baseUrl || APPBARBER_DEFAULT_BASE), { signal: AbortSignal.timeout(5000), cache: "no-store" });
+    const res = await fetch(new URL("/cdn-cgi/trace", baseUrl || APPBARBER_DEFAULT_BASE), { headers: { "ngrok-skip-browser-warning": "1" }, signal: AbortSignal.timeout(5000), cache: "no-store" });
     const m = (await res.text()).match(/^ip=(.+)$/m);
     return m ? m[1].trim() : null;
   } catch { return null; }
@@ -143,7 +143,8 @@ export const appBarber = {
         const others = (branches ?? []).filter((b) => b.establishment_code !== u.appbarberCode);
         if (others.length) lines.push(`Filiais no AppBarber: ${others.map((b) => `${b.establishment_name ?? "sem nome"} = código ${b.establishment_code}`).join("; ")}`);
       }
-      const message = `Conectado ao AppBarber. ${lines.join(" · ")}`;
+      const ip = await egressIp((await load(organizationId)).config.baseUrl);
+      const message = `Conectado ao AppBarber. ${lines.join(" · ")}${ip ? ` · IP de saída: ${ip}` : ""}`;
       await setIntegrationStatus(organizationId, "APPBARBER", "OK", null);
       await logIntegration(organizationId, "APPBARBER", "info", "Teste de conexão OK", { unidades: lines });
       return { ok: true, message };
