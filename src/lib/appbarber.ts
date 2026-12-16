@@ -27,7 +27,7 @@ export class AppBarberUnavailableError extends Error {
 }
 
 export class AppBarberApiError extends Error {
-  constructor(message: string, public status: number, public errorCode?: number | string, public correlationId?: string) {
+  constructor(message: string, public status: number, public errorCode?: number | string, public correlationId?: string, public rayId?: string) {
     super(message);
     this.name = "AppBarberApiError";
   }
@@ -82,9 +82,20 @@ async function call<T>(organizationId: string, path: string, opts: { method?: "G
       403: "Acesso negado: chave inativa, saldo zerado ou IP não liberado pelo AppBarber.",
       429: "Limite de requisições do AppBarber atingido; tente em alguns minutos.",
     };
-    throw new AppBarberApiError(`AppBarber ${res.status}: ${json.message ?? hint[res.status] ?? "erro"}${hint[res.status] && json.message ? ` — ${hint[res.status]}` : ""}`, res.status, json.errorCode ?? json.error, json.correlationId);
+    const rayId = res.headers.get("cf-ray") ?? undefined;
+    const ids = [rayId ? `RayID ${rayId}` : "", json.correlationId ? `correlationId ${json.correlationId}` : ""].filter(Boolean).join(", ");
+    throw new AppBarberApiError(`AppBarber ${res.status}: ${json.message ?? hint[res.status] ?? "erro"}${hint[res.status] && json.message ? ` — ${hint[res.status]}` : ""}${ids ? ` (${ids})` : ""}`, res.status, json.errorCode ?? json.error, json.correlationId, rayId);
   }
   return json.data as T;
+}
+
+/** IP de saída como o próprio servidor do AppBarber (Cloudflare) o vê — sem serviço de terceiros. */
+async function egressIp(baseUrl?: string): Promise<string | null> {
+  try {
+    const res = await fetch(new URL("/cdn-cgi/trace", baseUrl || APPBARBER_DEFAULT_BASE), { signal: AbortSignal.timeout(5000), cache: "no-store" });
+    const m = (await res.text()).match(/^ip=(.+)$/m);
+    return m ? m[1].trim() : null;
+  } catch { return null; }
 }
 
 const toCents = (v: string | number | null | undefined) => Math.round(Number(String(v ?? "0").replace(",", ".")) * 100) || 0;
@@ -138,9 +149,11 @@ export const appBarber = {
       return { ok: true, message };
     } catch (e) {
       const err = e as AppBarberApiError;
-      await setIntegrationStatus(organizationId, "APPBARBER", "ERRO", err.message);
-      await logIntegration(organizationId, "APPBARBER", "error", "Teste de conexão falhou", { error: err.message, status: err.status ?? null, correlationId: err.correlationId ?? null });
-      return { ok: false, message: err.message };
+      const ip = err.status === 403 ? await egressIp((await load(organizationId)).config.baseUrl) : null;
+      const message = ip ? `${err.message} — IP de saída do painel nesta tentativa: ${ip} (na Vercel esse IP muda; não é fixo).` : err.message;
+      await setIntegrationStatus(organizationId, "APPBARBER", "ERRO", message);
+      await logIntegration(organizationId, "APPBARBER", "error", "Teste de conexão falhou", { error: err.message, status: err.status ?? null, rayId: err.rayId ?? null, correlationId: err.correlationId ?? null, ipSaida: ip, em: new Date().toISOString() });
+      return { ok: false, message };
     }
   },
 
