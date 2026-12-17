@@ -17,10 +17,14 @@ export default async function ImportPage() {
       <Card title="Sincronização AppBarber — Shopping Eusébio" subtitle="Importação manual, sem disparar mensagens ou campanhas.">
         {shoppingUnit?.appbarberCode ? (
           <div className="space-y-4">
-            <p className="text-sm text-ink-300">Unidade vinculada: <b className="text-white">{shortUnit(shoppingUnit.name)}</b>. A consulta de clientes percorre as páginas informadas pelo AppBarber; cada página bem-sucedida é cobrada pela API.</p>
-            <ActionForm action={syncAppBarberClientsAction} submitLabel="Importar clientes do AppBarber">
+            <p className="text-sm text-ink-300">Unidade vinculada: <b className="text-white">{shortUnit(shoppingUnit.name)}</b>. A importação é feita em lotes de até 20 páginas por execução para respeitar os limites da API; cada página bem-sucedida é cobrada.</p>
+            <ActionForm action={syncAppBarberClientsAction} submitLabel="Importar lote de clientes (20 páginas)">
               <input type="hidden" name="unitId" value={shoppingUnit.id} />
+              <Field label="Página inicial (0, 20, 40...)">
+                <Input name="startPage" type="number" min="0" step="20" defaultValue="0" required />
+              </Field>
             </ActionForm>
+            <p className="text-xs text-ink-400">Cada execução consulta até 20 páginas. A mensagem de resultado informa a próxima página para continuar sem repetir os lotes anteriores.</p>
             <div className="border-t border-ink-700 pt-4">
               <div className="mb-2 text-sm font-semibold text-white">Importar histórico de atendimentos realizados</div>
               <p className="mb-3 text-xs text-ink-400">O AppBarber limita cada consulta a até 31 dias. Informe o período desejado; somente registros realizados e com código de faturamento serão aproveitados. Cada período gera uma requisição cobrada.</p>
