@@ -15,7 +15,9 @@
 // ============================================================================
 import { prisma } from "./db";
 import { getIntegration, logIntegration, setIntegrationStatus, type AppBarberConfig, type AppBarberSecrets, type AppBarberOperation } from "./integrations";
-import { addDaysStr, todayStr } from "./time";
+import { addDaysStr, todayStr, isValidDateStr, zonedToUtc } from "./time";
+import { normalizePhone } from "./phone";
+import { attributeRecovery } from "./booking";
 
 export const APPBARBER_DEFAULT_BASE = "https://api.appbarber.com";
 
@@ -43,8 +45,8 @@ export const APPBARBER_OPERATIONS: { op: AppBarberOperation; label: string; stat
   { op: "createAppointment", label: "Criar agendamento", status: "ATIVA", note: "POST /v1/appointments" },
   { op: "listAppointments", label: "Detectar cancelamentos feitos no AppBarber", status: "ATIVA", note: "GET /v1/appointments/history" },
   { op: "cancelAppointment", label: "Cancelar / remarcar pelo sistema", status: "SEM_SUPORTE_NA_API", note: "A API não oferece esse endpoint: a recepção faz no AppBarber." },
-  { op: "listClients", label: "Importar clientes", status: "NAO_ATIVADA", note: "Existe na API (/v1/establishment/clients), ainda não ativado — cada consulta é cobrada." },
-  { op: "clientHistory", label: "Histórico de visitas realizadas", status: "NAO_ATIVADA", note: "Existe na API (/v1/appointments/history status 2), ainda não ativado." },
+  { op: "listClients", label: "Importar clientes", status: "ATIVA", note: "GET /v1/establishment/clients — sincronização manual restrita ao Shopping Eusébio." },
+  { op: "clientHistory", label: "Histórico de visitas realizadas", status: "ATIVA", note: "GET /v1/appointments/history (status_type=2) — períodos manuais de até 31 dias no Shopping Eusébio." },
 ];
 export const APPBARBER_IMPLEMENTED = APPBARBER_OPERATIONS.filter((o) => o.status === "ATIVA").map((o) => o.op);
 
@@ -153,7 +155,26 @@ type AbService = { service_code: number; service_description: string; service_in
 type AbEmployee = { employee_code: number; employee_name: string; employee_nickname?: string | null };
 type AbAvailability = AbEmployee & { available?: { scheduling_time: string; scheduling_value?: number | null }[] };
 type AbCreated = { appointment_codes?: number[]; appointment_code?: number | string | null; error?: number; error_code?: number | null; result?: string | null; confirmation_link?: string | null };
-type AbHistory = { appointment_code: number; scheduling_status?: string; client_phone?: string; scheduling_start?: string };
+type AbClient = {
+  person_code: number;
+  person_name?: string | null;
+  person_email?: string | null;
+  person_cellphone?: string | null;
+  person_birth_date?: string | null;
+  total_pages?: string | number;
+};
+type AbHistory = {
+  appointment_code: number;
+  invoice_code?: number | string | null;
+  scheduling_status?: string;
+  client_name?: string | null;
+  client_phone?: string | null;
+  scheduling_start?: string;
+  service_description?: string | null;
+  service_value?: string | number | null;
+  employee_name?: string | null;
+  invoice_payment_type?: string | null;
+};
 
 async function unitWithCode(unitId: string) {
   const unit = await prisma.unit.findUniqueOrThrow({ where: { id: unitId } });
@@ -204,6 +225,203 @@ export const appBarber = {
       await logIntegration(organizationId, "APPBARBER", "error", "Teste de conexão falhou", { error: err.message, status: err.status ?? null, rayId: err.rayId ?? null, correlationId: err.correlationId ?? null, ipSaida: ip, em: new Date().toISOString() });
       return { ok: false, message };
     }
+  },
+
+  /**
+   * Importa a lista de clientes do AppBarber somente para a unidade informada.
+   * A API usa páginas começando em zero; cada página bem-sucedida é cobrada.
+   * Consentimento de WhatsApp nunca é presumido a partir do cadastro do AppBarber.
+   */
+  async syncClients(organizationId: string, unitId: string) {
+    const unit = await unitWithCode(unitId);
+    if (!unit.name.toLocaleLowerCase("pt-BR").includes("shopping")) {
+      throw new AppBarberApiError("A importação via API está restrita à unidade Shopping Eusébio.", 400, "UNIT_SCOPE");
+    }
+
+    let page = 0;
+    let totalPages = 1;
+    let created = 0, updated = 0, skippedNoCellphone = 0, skippedOtherUnit = 0, skippedConflict = 0;
+    let processed = 0;
+
+    while (page < totalPages) {
+      const rows = (await call<AbClient[]>(organizationId, "/v1/establishment/clients", {
+        query: { establishment_code: unit.appbarberCode, pages: page },
+      })) ?? [];
+
+      if (page === 0 && rows.length) {
+        const advertised = Number(rows[0].total_pages ?? 1);
+        totalPages = Number.isInteger(advertised) && advertised > 0 ? advertised : 1;
+        if (totalPages > 100) {
+          throw new AppBarberApiError("A API informou mais de 100 páginas. Sincronização interrompida para evitar consumo inesperado; solicite uma importação por partes.", 413, "TOO_MANY_PAGES");
+        }
+      }
+      if (!rows.length) break;
+
+      for (const row of rows) {
+        processed++;
+        const phone = normalizePhone(row.person_cellphone ?? "");
+        const personCode = String(row.person_code ?? "");
+        if (!phone || !/^\d+$/.test(personCode)) {
+          skippedNoCellphone++;
+          continue;
+        }
+
+        const sameCode = await prisma.client.findFirst({ where: { organizationId, appbarberId: personCode } });
+        if (sameCode && sameCode.phone !== phone) {
+          skippedConflict++;
+          continue;
+        }
+
+        const existing = await prisma.client.findUnique({ where: { organizationId_phone: { organizationId, phone } } });
+        if (existing && existing.unitId !== unitId) {
+          skippedOtherUnit++;
+          continue;
+        }
+        if (existing?.appbarberId && existing.appbarberId !== personCode) {
+          skippedConflict++;
+          continue;
+        }
+
+        const name = safeText(row.person_name || "Cliente AppBarber", 120);
+        const email = row.person_email ? safeText(row.person_email, 160) : null;
+        const birthRaw = String(row.person_birth_date ?? "").slice(0, 10);
+        const birthDate = isValidDateStr(birthRaw) ? new Date(`${birthRaw}T00:00:00.000Z`) : null;
+
+        if (existing) {
+          await prisma.client.update({
+            where: { id: existing.id },
+            data: {
+              name,
+              email: email || existing.email,
+              birthDate: birthDate ?? existing.birthDate,
+              appbarberId: personCode,
+            },
+          });
+          updated++;
+        } else {
+          await prisma.client.create({
+            data: {
+              organizationId,
+              unitId,
+              name,
+              phone,
+              email,
+              birthDate,
+              appbarberId: personCode,
+              consentWhatsapp: false,
+              consentAt: null,
+              consentSource: null,
+            },
+          });
+          created++;
+        }
+      }
+      page++;
+    }
+
+    const result = { pages: page, processed, created, updated, skippedNoCellphone, skippedOtherUnit, skippedConflict };
+    await logIntegration(organizationId, "APPBARBER", "info", "Importação de clientes do AppBarber (Shopping Eusébio)", result);
+    return result;
+  },
+
+  /**
+   * Importa apenas atendimentos realizados e faturados, em um intervalo máximo de 31 dias.
+   * O AppBarber não oferece consulta histórica em períodos maiores por chamada.
+   */
+  async syncClientHistory(organizationId: string, unitId: string, startDate: string, endDate: string) {
+    const unit = await unitWithCode(unitId);
+    if (!unit.name.toLocaleLowerCase("pt-BR").includes("shopping")) {
+      throw new AppBarberApiError("A importação via API está restrita à unidade Shopping Eusébio.", 400, "UNIT_SCOPE");
+    }
+    if (!isValidDateStr(startDate) || !isValidDateStr(endDate)) {
+      throw new AppBarberApiError("Informe datas válidas no formato AAAA-MM-DD.", 400, "INVALID_DATE");
+    }
+    const startMs = Date.parse(`${startDate}T00:00:00.000Z`);
+    const endMs = Date.parse(`${endDate}T00:00:00.000Z`);
+    const daySpan = (endMs - startMs) / 86400000;
+    if (daySpan < 0 || daySpan > 30) {
+      throw new AppBarberApiError("O histórico deve ser consultado em períodos de até 31 dias.", 400, "DATE_RANGE");
+    }
+
+    const rows = (await call<AbHistory[]>(organizationId, "/v1/appointments/history", {
+      query: { establishment_code: unit.appbarberCode, start_date: startDate, end_date: endDate, status_type: 2 },
+    })) ?? [];
+
+    let visits = 0, clientsCreated = 0, duplicates = 0, skipped = 0, skippedOtherUnit = 0;
+    const professionals = await prisma.professional.findMany({ where: { unitId } });
+
+    for (const row of rows) {
+      const status = String(row.scheduling_status ?? "").trim();
+      const invoiceCode = String(row.invoice_code ?? "").trim();
+      const phone = normalizePhone(row.client_phone ?? "");
+      const start = /^(\d{2})\/(\d{2})\/(\d{4})\s+(\d{2}):(\d{2})$/.exec(String(row.scheduling_start ?? "").trim());
+      const amountRaw = String(row.service_value ?? "").trim().replace(/\s|R\$/g, "");
+      const amountNumber = Number(amountRaw.includes(",") ? amountRaw.replace(/\./g, "").replace(",", ".") : amountRaw);
+      if ((status && !/realizado/i.test(status)) || !invoiceCode || !phone || !start || !Number.isFinite(amountNumber) || amountNumber < 0) {
+        skipped++;
+        continue;
+      }
+
+      const dateStr = `${start[3]}-${start[2]}-${start[1]}`;
+      const hour = Number(start[4]), minute = Number(start[5]);
+      if (!isValidDateStr(dateStr) || hour > 23 || minute > 59) {
+        skipped++;
+        continue;
+      }
+      const performedAt = zonedToUtc(dateStr, hour * 60 + minute, unit.timezone);
+      const serviceName = safeText(row.service_description || "Atendimento", 120);
+      const amountCents = Math.round(amountNumber * 100);
+
+      let client = await prisma.client.findUnique({
+        where: { organizationId_phone: { organizationId, phone } },
+      });
+      if (client && client.unitId !== unitId) {
+        skippedOtherUnit++;
+        continue;
+      }
+      if (!client) {
+        client = await prisma.client.create({
+          data: {
+            organizationId,
+            unitId,
+            phone,
+            name: safeText(row.client_name || "Cliente AppBarber", 120),
+            consentWhatsapp: false,
+          },
+        });
+        clientsCreated++;
+      }
+
+      const duplicate = await prisma.visit.findFirst({
+        where: { clientId: client.id, performedAt, serviceName, amountCents },
+      });
+      if (duplicate) {
+        duplicates++;
+        continue;
+      }
+      const professionalName = safeText(row.employee_name || "", 120).toLocaleLowerCase("pt-BR");
+      const professional = professionals.find((p) => p.name.toLocaleLowerCase("pt-BR") === professionalName);
+      await prisma.$transaction(async (tx) => {
+        const visit = await tx.visit.create({
+          data: {
+            unitId,
+            clientId: client!.id,
+            professionalId: professional?.id ?? null,
+            serviceName,
+            performedAt,
+            amountCents,
+            paymentMethod: row.invoice_payment_type ? safeText(row.invoice_payment_type, 80) : null,
+            source: "APPBARBER",
+          },
+        });
+        await attributeRecovery(tx, client!.id, visit.id, performedAt, amountCents);
+      });
+      visits++;
+    }
+
+    const result = { returned: rows.length, visits, clientsCreated, duplicates, skipped, skippedOtherUnit, startDate, endDate };
+    await logIntegration(organizationId, "APPBARBER", "info", "Importação do histórico realizado do AppBarber (Shopping Eusébio)", result);
+    return result;
   },
 
   /** Importa serviços, profissionais e quem faz o quê. Itens que sumiram do AppBarber ficam inativos. */
