@@ -35,7 +35,7 @@ export async function saveOpenAIAction(_: ActionState, fd: FormData) {
     const enabled = fd.get("enabled") === "on";
     await saveIntegration(user.organizationId, "OPENAI", { model, enabled }, { apiKey: str(fd, "apiKey") });
     await audit({ type: "USUARIO", userId: user.id }, "integracao.openai.salvar", "Integration", "OPENAI", { habilitada: enabled });
-    await setIntegrationStatus(user.organizationId, "OPENAI", enabled ? "NAO_CONFIGURADA" : "NAO_CONFIGURADA");
+    await setIntegrationStatus(user.organizationId, "OPENAI", "NAO_CONFIGURADA");
     return "Configuração da OpenAI salva. Teste a conexão antes de ativar os agentes.";
   }, "/integracoes");
 }
