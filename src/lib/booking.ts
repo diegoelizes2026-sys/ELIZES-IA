@@ -129,7 +129,7 @@ export async function listAvailableSlots(params: {
     result.push({
       professionalId: p.id,
       professionalName: p.name,
-      status: slots.length ? "DISPONIVEL" : "SEM_HORARIOS",
+      status: (slots.length ? "DISPONIVEL" : "SEM_HORARIOS") as AvailableSlots["status"],
       slots: slots.map((s) => ({ startsAt: s.toISOString(), time: minToHHMM(zonedParts(s, unit.timezone).minutes) })),
     });
   }
@@ -377,7 +377,7 @@ export async function attributeRecovery(tx: Prisma.TransactionClient, clientId: 
 }
 
 /** Horários livres de uma unidade com agenda no AppBarber (consulta em tempo real, sem inventar horários). */
-export async function listAppBarberSlots(params: { unitId: string; serviceId: string; dateStr: string; professionalId?: string | null; now?: Date }) {
+export async function listAppBarberSlots(params: { unitId: string; serviceId: string; dateStr: string; professionalId?: string | null; now?: Date }): Promise<AvailableSlots[]> {
   const now = params.now ?? new Date();
   const unit = await prisma.unit.findUniqueOrThrow({ where: { id: params.unitId } });
   const service = await prisma.service.findFirst({ where: { id: params.serviceId, unitId: unit.id, active: true } });
