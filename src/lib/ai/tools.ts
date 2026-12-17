@@ -1,4 +1,3 @@
-import type Anthropic from "@anthropic-ai/sdk";
 import { prisma } from "../db";
 import {
   BookingError, cancelAppointment, createAppointment, listAvailableSlots, listAppBarberSlots, professionalsForService, rescheduleAppointment,
@@ -15,6 +14,12 @@ import { addTagByName } from "../flows";
 
 export type ToolContext = { organizationId: string; agentId?: string | null; conversationId: string; phone: string; clientId: string | null; now?: Date };
 export type ToolResult = { ok: boolean; data: unknown; handoff?: boolean };
+export type AgentToolDefinition = {
+  name: string;
+  description: string;
+  input_schema: Record<string, unknown>;
+  strict: true;
+};
 
 const obj = (properties: Record<string, unknown>, required = Object.keys(properties)) => ({
   type: "object" as const, properties, required, additionalProperties: false,
@@ -22,7 +27,7 @@ const obj = (properties: Record<string, unknown>, required = Object.keys(propert
 const str = (description: string) => ({ type: "string", description });
 const nullableStr = (description: string) => ({ type: ["string", "null"], description });
 
-export const TOOLS: Anthropic.Beta.BetaTool[] = [
+export const TOOLS: AgentToolDefinition[] = [
   { name: "listar_unidades", description: "Lista as unidades da Barbearia Seu Elizes habilitadas para atendimento automático, com id e endereço.", input_schema: obj({}), strict: true },
   { name: "listar_servicos", description: "Lista serviços ativos de uma unidade com preço e duração reais.", input_schema: obj({ unidade_id: str("id da unidade") }), strict: true },
   {
