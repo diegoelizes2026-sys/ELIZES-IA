@@ -10,6 +10,7 @@ import { DEFAULT_AGENT_TOOLS, MODELS, EFFORTS } from "@/lib/agents";
 import { ALL_TOOL_NAMES } from "@/lib/ai/tools";
 import { testAgent } from "@/lib/ai/assistant";
 import { ForbiddenError } from "@/lib/permissions";
+import { getIntegration, type OpenAIConfig, type OpenAISecrets } from "@/lib/integrations";
 
 async function own(id: string) {
   const user = await assertUser("agents.manage");
@@ -79,8 +80,8 @@ export async function toggleAgentAction(_: ActionState, fd: FormData) {
     const active = !agent.active;
     if (active) {
       if (!agent.instructions.trim() && !agent.objective.trim()) throw new Error("Defina objetivo ou instruções antes de ativar.");
-      const ai = await prisma.integration.findUnique({ where: { organizationId_provider: { organizationId: user.organizationId, provider: "OPENAI" } } });
-      if (!ai?.secretsEnc && !process.env.OPENAI_API_KEY) throw new Error("Configure a chave da API da OpenAI em Integrações antes de ativar.");
+      const ai = await getIntegration<OpenAIConfig, OpenAISecrets>(user.organizationId, "OPENAI");
+      if (ai.config.enabled === false || (!ai.secrets.apiKey && !process.env.OPENAI_API_KEY)) throw new Error("Configure a chave da API da OpenAI e habilite a integração em Integrações antes de ativar.");
     }
     await prisma.agent.update({ where: { id: agent.id }, data: { active } });
     await audit({ type: "USUARIO", userId: user.id }, active ? "agente.ativar" : "agente.desativar", "Agent", agent.id);
