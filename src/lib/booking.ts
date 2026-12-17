@@ -404,7 +404,7 @@ export async function listAppBarberSlots(params: { unitId: string; serviceId: st
         .map((x) => zonedToUtc(params.dateStr, x.minutes, unit.timezone))
         .filter((d) => d.getTime() >= limit)
         .map((d) => ({ startsAt: d.toISOString(), time: minToHHMM(zonedParts(d, unit.timezone).minutes) }));
-      return { professionalId: pro.id, professionalName: pro.name, status: slots.length ? "DISPONIVEL" : "SEM_HORARIOS", slots };
+      return { professionalId: pro.id, professionalName: pro.name, status: (slots.length ? "DISPONIVEL" : "SEM_HORARIOS") as AvailableSlots["status"], slots };
     })
     .filter((x): x is NonNullable<typeof x> => x !== null);
 }
