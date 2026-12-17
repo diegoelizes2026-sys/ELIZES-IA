@@ -32,12 +32,12 @@ Base: `https://graph.facebook.com/{versão}`. A versão padrão é `v21.0`, conf
 
 **QR Code:** a API oficial (Cloud API) **não** se conecta por QR Code; o número é registrado na Meta. O QR exibido no painel é apenas o link `wa.me` para clientes iniciarem conversa. Ferramentas não oficiais (WhatsApp Web automatizado) não são usadas, por exigência do projeto e das regras da Meta.
 
-## 2. Claude (Anthropic) – agentes de IA
+## 2. OpenAI – agentes de IA
 
-- SDK oficial `@anthropic-ai/sdk`, Messages API com ferramentas (laço controlado pelo sistema).
+- SDK oficial `@OpenAI-ai/sdk`, Responses API com ferramentas (laço controlado pelo sistema).
 - Modelo padrão `claude-opus-5-5`, configurável por agente, com nível de raciocínio (`effort`) ajustável.
 - Fallback automático no servidor em caso de recusa do modelo (`server-side-fallback`, `fallbacks: "default"`).
-- A chave fica criptografada em Integrações ou na variável `ANTHROPIC_API_KEY`. O teste chama `GET /v1/models`.
+- A chave fica criptografada em Integrações ou na variável `OPENAI_API_KEY`. O teste chama `GET /v1/models`.
 - Cada resposta gera um registro de execução do agente: ferramentas chamadas, tokens e resultado.
 
 ## 3. AppBarber – API de parceiros (ativa)
