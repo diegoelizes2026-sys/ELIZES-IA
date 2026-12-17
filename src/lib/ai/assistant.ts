@@ -81,10 +81,11 @@ async function contextBlock(ctx: ToolContext) {
   ].join("\n");
 }
 
-async function buildHistory(conversationId: string): Promise<OpenAI.Responses.ResponseInputItem[]> {
+type ChatHistoryMessage = { role: "user" | "assistant"; content: string };
+async function buildHistory(conversationId: string): Promise<ChatHistoryMessage[]> {
   const msgs = await prisma.message.findMany({ where: { conversationId, status: { not: "falhou" } }, orderBy: { createdAt: "desc" }, take: HISTORY_LIMIT });
   msgs.reverse();
-  const out: OpenAI.Responses.ResponseInputItem[] = [];
+  const out: ChatHistoryMessage[] = [];
   for (const m of msgs) {
     const role = m.direction === "IN" ? "user" : "assistant";
     const text = m.author === "USUARIO" ? `[Atendente da equipe]: ${m.body}` : m.body;
