@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { Upload } from "lucide-react";
+import { Upload, MessageCircle } from "lucide-react";
 import { requireUser } from "@/lib/auth";
 import { can } from "@/lib/permissions";
 import { prisma } from "@/lib/db";
@@ -52,16 +52,33 @@ export default async function ClientesPage({ searchParams }: { searchParams: SP 
       <div className="grid gap-4 xl:grid-cols-[1fr_340px]">
         <Card>
           <Table head={["Cliente", "Telefone", "Unidade", "Visitas", "Última visita", ""]}>
-            {clients.map((c) => (
-              <tr key={c.id} className="hover:bg-ink-800/50">
-                <Td className="font-medium text-white"><Link href={`/clientes/${c.id}`} className="hover:text-brand-300">{c.name}</Link></Td>
-                <Td className="tabular-nums">{formatPhone(c.phone)}</Td>
-                <Td>{shortUnit(c.unit.name)}</Td>
-                <Td>{c._count.visits}</Td>
-                <Td>{c.visits[0] ? formatDateBR(c.visits[0].performedAt) : "—"}</Td>
-                <Td><div className="flex gap-1">{c.vip && <Badge color="orange">VIP</Badge>}{c.optOutAt && <Badge color="red">descadastrado</Badge>}{c.isTest && <Badge color="blue">teste</Badge>}</div></Td>
-              </tr>
-            ))}
+            {clients.map((c) => {
+              const waPhone = c.phone.replace(/\D/g, "");
+              const canOpenWhatsApp = waPhone.length >= 10 && waPhone.length <= 15;
+              return (
+                <tr key={c.id} className="hover:bg-ink-800/50">
+                  <Td className="font-medium text-white"><Link href={`/clientes/${c.id}`} className="hover:text-brand-300">{c.name}</Link></Td>
+                  <Td className="tabular-nums">{formatPhone(c.phone)}</Td>
+                  <Td>{shortUnit(c.unit.name)}</Td>
+                  <Td>{c._count.visits}</Td>
+                  <Td>{c.visits[0] ? formatDateBR(c.visits[0].performedAt) : "—"}</Td>
+                  <Td>
+                    <div className="flex flex-wrap items-center gap-2">
+                      {c.vip && <Badge color="orange">VIP</Badge>}
+                      {c.optOutAt && <Badge color="red">descadastrado</Badge>}
+                      {c.isTest && <Badge color="blue">teste</Badge>}
+                      {canOpenWhatsApp && (
+                        <a href={`https://wa.me/${waPhone}`} target="_blank" rel="noopener noreferrer"
+                          aria-label={`Abrir WhatsApp de ${c.name}`} title="Abrir conversa no WhatsApp"
+                          className="inline-flex items-center gap-1 rounded-lg border border-emerald-700/60 bg-emerald-900/30 px-2 py-1 text-xs font-medium text-emerald-300 hover:bg-emerald-900/60">
+                          <MessageCircle size={14} /> WhatsApp
+                        </a>
+                      )}
+                    </div>
+                  </Td>
+                </tr>
+              );
+            })}
           </Table>
           {total > PAGE && (
             <div className="mt-3 flex justify-between text-sm text-ink-400">
