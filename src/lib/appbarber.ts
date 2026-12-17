@@ -61,7 +61,7 @@ async function call<T>(organizationId: string, path: string, opts: { method?: "G
   const { config, secrets } = await load(organizationId);
   if (!secrets.apiKey) throw new AppBarberApiError("Chave da API do AppBarber não configurada (Integrações → AppBarber).", 0, "NOT_CONFIGURED");
 
-  const bridgeBase = process.env.APPBARBER_BRIDGE_URL?.trim();
+  const bridgeBase = process.env.APPBARBER_BRIDGE_ENDPOINT?.trim() || process.env.APPBARBER_BRIDGE_URL?.trim();
   const bridgeToken = process.env.APPBARBER_BRIDGE_TOKEN?.trim();
   if (bridgeBase && !bridgeToken) throw new AppBarberApiError("A ponte AppBarber está configurada, mas falta APPBARBER_BRIDGE_TOKEN na Vercel.", 0, "BRIDGE_NOT_CONFIGURED");
 
@@ -123,7 +123,7 @@ async function call<T>(organizationId: string, path: string, opts: { method?: "G
 
 /** IP de saída como o próprio servidor do AppBarber (Cloudflare) o vê — sem serviço de terceiros. */
 async function egressIp(baseUrl?: string): Promise<string | null> {
-  const bridgeBase = process.env.APPBARBER_BRIDGE_URL?.trim();
+  const bridgeBase = process.env.APPBARBER_BRIDGE_ENDPOINT?.trim() || process.env.APPBARBER_BRIDGE_URL?.trim();
   const bridgeToken = process.env.APPBARBER_BRIDGE_TOKEN?.trim();
   if (bridgeBase && !bridgeToken) return null;
   try {
