@@ -107,6 +107,7 @@ enum Provider {
   WHATSAPP
   APPBARBER
   CLAUDE
+  OPENAI
 }
 
 enum JobStatus {
