@@ -50,6 +50,9 @@ export async function saveAgentAction(_: ActionState, fd: FormData) {
     const tools = fd.getAll("tools").map(String).filter((t) => ALL_TOOL_NAMES.includes(t));
     const model = str(fd, "model");
     const effort = str(fd, "effort");
+    const informationSource = z.enum(["SYSTEM_AND_KNOWLEDGE", "INTERNAL_ONLY", "KNOWLEDGE_FIRST"]).parse(fd.get("informationSource"));
+    const reasoningPolicy = z.enum(["CONSULT_AND_VALIDATE", "FAST", "CAREFUL"]).parse(fd.get("reasoningPolicy"));
+    const unknownAnswerPolicy = z.enum(["ASK_OR_HANDOFF", "HANDOFF"]).parse(fd.get("unknownAnswerPolicy"));
     if (!MODELS.some((m) => m.value === model) || !EFFORTS.some((e) => e.value === effort)) throw new Error("Modelo ou esforço inválido.");
     await prisma.agent.update({
       where: { id: agent.id },
@@ -60,6 +63,9 @@ export async function saveAgentAction(_: ActionState, fd: FormData) {
         unitId,
         personality: str(fd, "personality").slice(0, 2000),
         instructions: str(fd, "instructions").slice(0, 8000),
+        informationSource,
+        reasoningPolicy,
+        unknownAnswerPolicy,
         objective: str(fd, "objective").slice(0, 1000),
         welcomeMessage: optStr(fd, "welcomeMessage"),
         outOfHoursMessage: optStr(fd, "outOfHoursMessage"),
