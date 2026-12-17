@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { Bot } from "lucide-react";
 import { prisma } from "@/lib/db";
+import { getIntegration, type OpenAIConfig, type OpenAISecrets } from "@/lib/integrations";
 import { requireUser } from "@/lib/auth";
 import { shortUnit } from "@/lib/scope";
 import { AGENT_KIND_LABEL } from "@/lib/agents";
@@ -17,7 +18,7 @@ export default async function AgentesPage() {
       include: { unit: true, _count: { select: { knowledge: true, conversations: true } } },
       orderBy: [{ active: "desc" }, { name: "asc" }],
     }),
-    prisma.integration.findUnique({ where: { organizationId_provider: { organizationId: user.organizationId, provider: "OPENAI" } } }),
+    getIntegration<OpenAIConfig, OpenAISecrets>(user.organizationId, "OPENAI"),
   ]);
   const runs = await prisma.agentRun.groupBy({ by: ["agentId", "outcome"], where: { agentId: { in: agents.map((a) => a.id) }, startedAt: { gte: since } }, _count: true });
   const stat = (id: string, o?: string) => runs.filter((r) => r.agentId === id && (!o || r.outcome === o)).reduce((s, r) => s + r._count, 0);
@@ -25,7 +26,7 @@ export default async function AgentesPage() {
   return (
     <div className="space-y-6">
       <PageHeader title="Agentes de IA" subtitle="Crie agentes com personalidade, instruções, base de conhecimento, horários, regras de transferência e ferramentas próprias." />
-      {!openai?.secretsEnc && !process.env.OPENAI_API_KEY && (
+      {!openai.secrets.apiKey && !process.env.OPENAI_API_KEY && (
         <Alert title="IA ainda não configurada">Cadastre a chave da API da OpenAI em <Link href="/integracoes" className="underline">Integrações</Link>. Sem ela, nenhuma resposta automática é enviada: as conversas vão direto para a equipe.</Alert>
       )}
       <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
