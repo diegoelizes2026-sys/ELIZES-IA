@@ -25,9 +25,10 @@ export const EFFORTS = [
 ];
 
 export const MODELS = [
-  { value: "claude-opus-5-5", label: "Claude Opus 5.5 (recomendado)" },
-  { value: "claude-sonnet-5-5", label: "Claude Sonnet 5.5" },
-  { value: "claude-haiku-5-5", label: "Claude Haiku 5.5 (mais econômico)" },
+  { value: "gpt-6.2-sol", label: "GPT-6.2 Sol (recomendado — equilíbrio)" },
+  { value: "gpt-6-luna", label: "GPT-6 Luna (mais econômico)" },
+  { value: "gpt-6.3-astra", label: "GPT-6.3 Astra (mais avançado)" },
+  { value: "gpt-6.1-terra", label: "GPT-6.1 Terra (rápido)" },
 ];
 
 export const WEEKDAYS = ["Domingo", "Segunda", "Terça", "Quarta", "Quinta", "Sexta", "Sábado"];
