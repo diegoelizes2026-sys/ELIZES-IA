@@ -45,7 +45,36 @@ export default async function AgentPage({ params }: { params: Promise<{ id: stri
             <Field label="Descrição"><Input name="description" defaultValue={agent.description ?? ""} /></Field>
             <Field label="Objetivo"><Textarea name="objective" defaultValue={agent.objective} className="min-h-16" /></Field>
             <Field label="Personalidade e tom"><Textarea name="personality" defaultValue={agent.personality} className="min-h-16" /></Field>
-            <Field label="Instruções" hint="Como conduzir o atendimento. Não coloque preços ou horários aqui: a IA consulta o sistema."><Textarea name="instructions" defaultValue={agent.instructions} className="min-h-32" /></Field>
+            <Field label="Instruções" hint="Comandos específicos da gestão para conduzir o atendimento."><Textarea name="instructions" defaultValue={agent.instructions} className="min-h-32" /></Field>
+
+            <fieldset className="space-y-3 rounded-xl border border-ink-700 p-3">
+              <legend className="px-1 text-xs font-medium text-ink-300">Fontes de informação e comportamento da IA</legend>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <Field label="De onde a IA deve tirar as informações" hint="O sistema fornece dados atualizados; a base de conhecimento contém regras e informações cadastradas pela gestão.">
+                  <Select name="informationSource" defaultValue={agent.informationSource}>
+                    <option value="SYSTEM_AND_KNOWLEDGE">Sistema + banco de dados + base de conhecimento (recomendado)</option>
+                    <option value="INTERNAL_ONLY">Somente sistema e base de conhecimento oficiais</option>
+                    <option value="KNOWLEDGE_FIRST">Base de conhecimento primeiro; sistema para dados atualizados</option>
+                  </Select>
+                </Field>
+                <Field label="Como a IA deve raciocinar antes de responder" hint="A IA usa análise interna; não deve expor raciocínio interno ao cliente.">
+                  <Select name="reasoningPolicy" defaultValue={agent.reasoningPolicy}>
+                    <option value="CONSULT_AND_VALIDATE">Consultar, conferir os dados e depois responder (recomendado)</option>
+                    <option value="FAST">Resposta rápida; consultar ferramentas quando precisar de dados atuais</option>
+                    <option value="CAREFUL">Analisar com cuidado, confirmar contexto e perguntar quando faltar informação</option>
+                  </Select>
+                </Field>
+                <Field label="Quando não encontrar a informação" hint="Define o que fazer quando o sistema e a base não trouxerem uma resposta confiável.">
+                  <Select name="unknownAnswerPolicy" defaultValue={agent.unknownAnswerPolicy}>
+                    <option value="ASK_OR_HANDOFF">Perguntar para esclarecer ou transferir para a equipe (recomendado)</option>
+                    <option value="HANDOFF">Transferir diretamente para um atendente</option>
+                  </Select>
+                </Field>
+              </div>
+              <div className="rounded-lg bg-ink-900/70 p-3 text-xs text-ink-300">
+                <b className="text-white">Ordem de confiança das informações:</b> agenda, serviços, preços e profissionais vêm das ferramentas conectadas ao sistema; cadastro e histórico vêm do banco do ELIZES-IA; políticas, endereço e orientações vêm da base de conhecimento cadastrada pela gestão. O conhecimento geral do GPT não pode substituir dados específicos da barbearia.
+              </div>
+            </fieldset>
             <div className="grid gap-3 sm:grid-cols-2">
               <Field label="Mensagem de boas-vindas (primeiro contato)" hint="Opcional."><Textarea name="welcomeMessage" defaultValue={agent.welcomeMessage ?? ""} className="min-h-16" /></Field>
               <Field label="Mensagem fora do horário" hint="Enviada no máximo 1 vez por dia por conversa."><Textarea name="outOfHoursMessage" defaultValue={agent.outOfHoursMessage ?? ""} className="min-h-16" /></Field>
