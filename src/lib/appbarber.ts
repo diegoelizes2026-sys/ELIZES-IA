@@ -60,18 +60,50 @@ type Envelope<T> = { correlationId?: string; data?: T };
 async function call<T>(organizationId: string, path: string, opts: { method?: "GET" | "POST"; query?: Record<string, string | number | undefined>; body?: unknown } = {}): Promise<T> {
   const { config, secrets } = await load(organizationId);
   if (!secrets.apiKey) throw new AppBarberApiError("Chave da API do AppBarber não configurada (Integrações → AppBarber).", 0, "NOT_CONFIGURED");
-  const url = new URL(path, config.baseUrl || APPBARBER_DEFAULT_BASE);
-  if (url.protocol !== "https:") throw new AppBarberApiError("A URL da API do AppBarber deve usar HTTPS.", 0, "NOT_HTTPS");
-  for (const [k, v] of Object.entries(opts.query ?? {})) if (v !== undefined && v !== "") url.searchParams.set(k, String(v));
-  let res: Response;
-  try {
-    res = await fetch(url, {
+
+  const bridgeBase = process.env.APPBARBER_BRIDGE_URL?.trim();
+  const bridgeToken = process.env.APPBARBER_BRIDGE_TOKEN?.trim();
+  if (bridgeBase && !bridgeToken) throw new AppBarberApiError("A ponte AppBarber está configurada, mas falta APPBARBER_BRIDGE_TOKEN na Vercel.", 0, "BRIDGE_NOT_CONFIGURED");
+
+  let requestUrl: URL;
+  let requestInit: RequestInit;
+  if (bridgeBase) {
+    try {
+      const base = new URL(bridgeBase);
+      if (base.protocol !== "https:" || base.username || base.password) throw new Error("URL inválida");
+      requestUrl = new URL("/proxy", base);
+    } catch {
+      throw new AppBarberApiError("APPBARBER_BRIDGE_URL deve ser uma URL HTTPS válida.", 0, "BRIDGE_URL_INVALID");
+    }
+    requestInit = {
+      method: "POST",
+      headers: {
+        "X-Bridge-Token": bridgeToken!,
+        "X-API-Key": secrets.apiKey,
+        Accept: "application/json",
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ path, method: opts.method ?? "GET", query: opts.query ?? {}, ...(opts.body !== undefined ? { body: opts.body } : {}) }),
+      signal: AbortSignal.timeout(20000),
+      cache: "no-store",
+    };
+  } else {
+    const url = new URL(path, config.baseUrl || APPBARBER_DEFAULT_BASE);
+    if (url.protocol !== "https:") throw new AppBarberApiError("A URL da API do AppBarber deve usar HTTPS.", 0, "NOT_HTTPS");
+    for (const [k, v] of Object.entries(opts.query ?? {})) if (v !== undefined && v !== "") url.searchParams.set(k, String(v));
+    requestUrl = url;
+    requestInit = {
       method: opts.method ?? "GET",
-      headers: { "X-API-Key": secrets.apiKey, Accept: "application/json", "ngrok-skip-browser-warning": "1", ...(opts.body ? { "Content-Type": "application/json" } : {}) },
-      body: opts.body ? JSON.stringify(opts.body) : undefined,
+      headers: { "X-API-Key": secrets.apiKey, Accept: "application/json", "ngrok-skip-browser-warning": "1", ...(opts.body !== undefined ? { "Content-Type": "application/json" } : {}) },
+      body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
       signal: AbortSignal.timeout(15000),
       cache: "no-store",
-    });
+    };
+  }
+
+  let res: Response;
+  try {
+    res = await fetch(requestUrl, requestInit);
   } catch (e) {
     throw new AppBarberApiError(`Falha de comunicação com o AppBarber: ${(e as Error).message}`, 0, "NETWORK");
   }
@@ -82,7 +114,7 @@ async function call<T>(organizationId: string, path: string, opts: { method?: "G
       403: "Acesso negado: chave inativa, saldo zerado ou IP não liberado pelo AppBarber.",
       429: "Limite de requisições do AppBarber atingido; tente em alguns minutos.",
     };
-    const rayId = res.headers.get("cf-ray") ?? undefined;
+    const rayId = res.headers.get("cf-ray") ?? res.headers.get("x-upstream-ray") ?? undefined;
     const ids = [rayId ? `RayID ${rayId}` : "", json.correlationId ? `correlationId ${json.correlationId}` : ""].filter(Boolean).join(", ");
     throw new AppBarberApiError(`AppBarber ${res.status}: ${json.message ?? hint[res.status] ?? "erro"}${hint[res.status] && json.message ? ` — ${hint[res.status]}` : ""}${ids ? ` (${ids})` : ""}`, res.status, json.errorCode ?? json.error, json.correlationId, rayId);
   }
@@ -91,8 +123,24 @@ async function call<T>(organizationId: string, path: string, opts: { method?: "G
 
 /** IP de saída como o próprio servidor do AppBarber (Cloudflare) o vê — sem serviço de terceiros. */
 async function egressIp(baseUrl?: string): Promise<string | null> {
+  const bridgeBase = process.env.APPBARBER_BRIDGE_URL?.trim();
+  const bridgeToken = process.env.APPBARBER_BRIDGE_TOKEN?.trim();
+  if (bridgeBase && !bridgeToken) return null;
   try {
-    const res = await fetch(new URL("/cdn-cgi/trace", baseUrl || APPBARBER_DEFAULT_BASE), { headers: { "ngrok-skip-browser-warning": "1" }, signal: AbortSignal.timeout(5000), cache: "no-store" });
+    const url = bridgeBase
+      ? new URL("/egress-ip", bridgeBase)
+      : new URL("/cdn-cgi/trace", baseUrl || APPBARBER_DEFAULT_BASE);
+    if (url.protocol !== "https:") return null;
+    const res = await fetch(url, {
+      headers: bridgeBase ? { "X-Bridge-Token": bridgeToken! } : { "ngrok-skip-browser-warning": "1" },
+      signal: AbortSignal.timeout(bridgeBase ? 7000 : 5000),
+      cache: "no-store",
+    });
+    if (!res.ok) return null;
+    if (bridgeBase) {
+      const data = await res.json() as { ip?: string | null };
+      return data.ip ?? null;
+    }
     const m = (await res.text()).match(/^ip=(.+)$/m);
     return m ? m[1].trim() : null;
   } catch { return null; }
