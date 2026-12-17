@@ -22,6 +22,9 @@ export type AppBarberOperation =
 export type ClaudeConfig = { model?: string; effort?: "low" | "medium" | "high"; enabled?: boolean };
 export type ClaudeSecrets = { apiKey?: string };
 
+export type OpenAIConfig = { model?: string; enabled?: boolean };
+export type OpenAISecrets = { apiKey?: string };
+
 export async function getIntegration<C = Record<string, unknown>, S = Record<string, string>>(organizationId: string, provider: Provider) {
   const row = await prisma.integration.findUnique({ where: { organizationId_provider: { organizationId, provider } } });
   return {
