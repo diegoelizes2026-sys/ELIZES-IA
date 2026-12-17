@@ -1,15 +1,43 @@
 import { requireUser } from "@/lib/auth";
 import { visibleUnits, shortUnit } from "@/lib/scope";
-import { Card, PageHeader, Select, Field, Alert } from "@/components/ui";
+import { Card, PageHeader, Select, Field, Alert, Input } from "@/components/ui";
 import { ActionForm } from "@/components/action-form";
-import { importAction } from "../actions";
+import { importAction, syncAppBarberClientsAction, syncAppBarberHistoryAction } from "../actions";
+import { addDaysStr, todayStr } from "@/lib/time";
 
 export default async function ImportPage() {
   const user = await requireUser("clients.manage");
   const units = await visibleUnits(user);
+  const shoppingUnit = units.find((u) => u.name.toLocaleLowerCase("pt-BR").includes("shopping"));
+  const historyEnd = shoppingUnit ? todayStr(shoppingUnit.timezone) : todayStr();
+  const historyStart = addDaysStr(historyEnd, -30);
   return (
     <>
-      <PageHeader title="Importar clientes e histórico" subtitle="Use planilhas exportadas do AppBarber (ou de outro sistema) enquanto a integração por API não estiver liberada." />
+      <PageHeader title="Importar clientes e histórico" subtitle="Importe dados de planilhas ou sincronize a unidade Shopping Eusébio com o AppBarber." />
+      <Card title="Sincronização AppBarber — Shopping Eusébio" subtitle="Importação manual, sem disparar mensagens ou campanhas.">
+        {shoppingUnit?.appbarberCode ? (
+          <div className="space-y-4">
+            <p className="text-sm text-ink-300">Unidade vinculada: <b className="text-white">{shortUnit(shoppingUnit.name)}</b>. A consulta de clientes percorre as páginas informadas pelo AppBarber; cada página bem-sucedida é cobrada pela API.</p>
+            <ActionForm action={syncAppBarberClientsAction} submitLabel="Importar clientes do AppBarber">
+              <input type="hidden" name="unitId" value={shoppingUnit.id} />
+            </ActionForm>
+            <div className="border-t border-ink-700 pt-4">
+              <div className="mb-2 text-sm font-semibold text-white">Importar histórico de atendimentos realizados</div>
+              <p className="mb-3 text-xs text-ink-400">O AppBarber limita cada consulta a até 31 dias. Informe o período desejado; somente registros realizados e com código de faturamento serão aproveitados. Cada período gera uma requisição cobrada.</p>
+              <ActionForm action={syncAppBarberHistoryAction} submitLabel="Importar histórico deste período">
+                <input type="hidden" name="unitId" value={shoppingUnit.id} />
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <Field label="Data inicial"><Input name="startDate" type="date" defaultValue={historyStart} required /></Field>
+                  <Field label="Data final"><Input name="endDate" type="date" defaultValue={historyEnd} required /></Field>
+                </div>
+              </ActionForm>
+            </div>
+            <Alert title="Proteção dos dados e campanhas">A sincronização não presume consentimento para WhatsApp, não apaga descadastros e não envia promoções. Clientes já vinculados a outra unidade não serão transferidos.</Alert>
+          </div>
+        ) : (
+          <Alert title="Shopping Eusébio não configurado">Cadastre ou confirme o código AppBarber desta unidade em <a href="/unidades" className="underline">Unidades</a>. A sincronização não ficará disponível para as demais unidades.</Alert>
+        )}
+      </Card>
       <div className="grid gap-4 lg:grid-cols-2">
         <Card title="Enviar planilha (CSV ou XLSX)">
           <ActionForm action={importAction} submitLabel="Importar">
