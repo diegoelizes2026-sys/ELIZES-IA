@@ -691,6 +691,9 @@ model Agent {
   description      String?
   personality      String       @default("")
   instructions     String       @default("")
+  informationSource String      @default("SYSTEM_AND_KNOWLEDGE")
+  reasoningPolicy   String      @default("CONSULT_AND_VALIDATE")
+  unknownAnswerPolicy String    @default("ASK_OR_HANDOFF")
   objective        String       @default("")
   welcomeMessage   String?
   /// { "0": null, "1": ["08:00","20:00"], ... } — null/ausente = não atende no dia. Vazio = 24h.
@@ -699,7 +702,7 @@ model Agent {
   handoffRules     String       @default("")
   handoffKeywords  String[]     @default([])
   tools            String[]     @default([]) // ferramentas habilitadas
-  model            String       @default("claude-opus-5-5")
+  model            String       @default("gpt-6.2-sol")
   effort           String       @default("low")
   active           Boolean      @default(false)
   createdAt        DateTime     @default(now()) @db.Timestamptz
