@@ -280,7 +280,7 @@ export async function executeTool(name: string, rawInput: unknown, ctx: ToolCont
       await handoffToHuman(ctx.conversationId, e.message);
       return fail(e.message, true);
     }
-    await logIntegration(ctx.organizationId, "CLAUDE", "error", `Erro na ferramenta ${name}`, { error: (e as Error).message });
+    await logIntegration(ctx.organizationId, "OPENAI", "error", `Erro na ferramenta ${name}`, { error: (e as Error).message });
     return fail(`Erro interno ao executar ${name}. Transfira para um atendente.`);
   }
 }
