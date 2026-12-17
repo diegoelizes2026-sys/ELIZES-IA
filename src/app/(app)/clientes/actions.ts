@@ -95,8 +95,20 @@ export async function syncAppBarberClientsAction(_: ActionState, fd: FormData) {
     if (!unit || !unit.name.toLocaleLowerCase("pt-BR").includes("shopping")) {
       throw new Error("Esta sincronização está restrita à unidade Shopping Eusébio.");
     }
-    const r = await appBarber.syncClients(user.organizationId, unitId);
-    return `Clientes AppBarber (Shopping Eusébio): ${r.created} novos, ${r.updated} atualizados, ${r.pages} página(s) consultada(s). Ignorados: ${r.skippedNoCellphone} sem celular, ${r.skippedOtherUnit} vinculados a outra unidade, ${r.skippedConflict} com conflito de cadastro. Nenhuma mensagem foi enviada; consentimentos foram preservados.`;
+    const rawPage = fd.get("startPage");
+    const startPage = rawPage == null || String(rawPage).trim() === "" ? 0 : Number(rawPage);
+    if (!Number.isInteger(startPage) || startPage < 0) throw new Error("Informe uma página inicial válida (zero ou maior).");
+    let r;
+    try {
+      r = await appBarber.syncClients(user.organizationId, unitId, startPage);
+    } catch (e) {
+      throw new Error(e instanceof Error ? e.message : "Falha ao importar clientes do AppBarber.");
+    }
+    const next = r.nextPage === null
+      ? "Importação concluída."
+      : `Para continuar, informe ${r.nextPage} no campo Página inicial e clique novamente.`;
+    const total = r.totalPages === null ? "Total de páginas não informado pela API." : `Total informado: ${r.totalPages} páginas.`;
+    return `Shopping Eusébio: páginas ${r.pages ? `${r.startPage} a ${r.startPage + r.pages - 1}` : "nenhuma"} consultadas. ${total} ${r.created} novos, ${r.updated} atualizados. Ignorados: ${r.skippedNoCellphone} sem celular, ${r.skippedOtherUnit} vinculados a outra unidade, ${r.skippedConflict} com conflito. Consentimento de WhatsApp não foi presumido. ${next}`;
   }, ["/clientes", "/crm", "/clientes/importar"]);
 }
 
@@ -112,7 +124,11 @@ export async function syncAppBarberHistoryAction(_: ActionState, fd: FormData) {
     }
     const startDate = str(fd, "startDate");
     const endDate = str(fd, "endDate");
-    const r = await appBarber.syncClientHistory(user.organizationId, unitId, startDate, endDate);
-    return `Histórico do Shopping Eusébio (${startDate} a ${endDate}): ${r.visits} atendimento(s) importado(s), ${r.clientsCreated} cliente(s) criado(s), ${r.duplicates} duplicado(s) ignorado(s), ${r.skipped} registro(s) incompleto(s) ignorado(s), ${r.skippedOtherUnit} telefone(s) já vinculado(s) a outra unidade. `;
+    try {
+      const r = await appBarber.syncClientHistory(user.organizationId, unitId, startDate, endDate);
+      return `Histórico do Shopping Eusébio (${startDate} a ${endDate}): ${r.visits} atendimento(s) importado(s), ${r.clientsCreated} cliente(s) criado(s), ${r.duplicates} duplicado(s) ignorado(s), ${r.skipped} registro(s) incompleto(s) ignorado(s), ${r.skippedOtherUnit} telefone(s) já vinculado(s) a outra unidade.`;
+    } catch (e) {
+      throw new Error(e instanceof Error ? e.message : "Falha ao importar histórico do AppBarber.");
+    }
   }, ["/clientes", "/crm", "/clientes/importar"]);
 }
