@@ -693,6 +693,7 @@ model Agent {
   instructions     String       @default("")
   informationSource String      @default("SYSTEM_AND_KNOWLEDGE")
   reasoningPolicy   String      @default("CONSULT_AND_VALIDATE")
+  reasoningInstructions String   @default("")
   unknownAnswerPolicy String    @default("ASK_OR_HANDOFF")
   objective        String       @default("")
   welcomeMessage   String?
