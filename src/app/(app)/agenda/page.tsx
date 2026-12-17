@@ -95,7 +95,7 @@ export default async function AgendaPage({ searchParams }: { searchParams: SP })
         )}
       </div>
 
-      {unit.agendaSource === "APPBARBER" && <div className="mb-4"><Alert>A agenda oficial desta unidade está configurada como AppBarber. Enquanto as operações da API não estiverem implementadas, novos agendamentos devem ser feitos no AppBarber.</Alert></div>}
+      {unit.agendaSource === "APPBARBER" && <div className="mb-4"><Alert>A agenda oficial desta unidade está configurada como AppBarber. Os horários são consultados diretamente no AppBarber e novos agendamentos são enviados para lá. Cancelamentos e remarcações devem ser feitos no AppBarber.</Alert></div>}
 
       <div className={clsx("grid gap-4", (selected || (sp.novo && manage)) && "xl:grid-cols-[1fr_400px]")}>
         <Card className="overflow-hidden p-0 sm:p-0">
