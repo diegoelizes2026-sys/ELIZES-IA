@@ -151,15 +151,15 @@ export async function replyToConversation(conversationId: string, now = new Date
   if (!hasOutbound && agent.welcomeMessage) await send(agent.welcomeMessage, `welcome:${conversationId}`);
 
   const ctx: ToolContext = { organizationId: conv.organizationId, agentId: agent.id, conversationId, phone: conv.phone, clientId: conv.clientId, now };
-  const tools = toolsFor(agent.tools);
   const system = buildAgentPrompt(agent);
   const messages: OpenAI.Responses.ResponseInputItem[] = [...history];
   const toolLog: { tool: string; ok: boolean }[] = [];
   let inTok = 0, outTok = 0;
 
   const responseTools = toolsFor(agent.tools).map((t: AgentToolDefinition) => ({ type: "function" as const, name: t.name, description: t.description, parameters: t.input_schema, strict: t.strict }));
-  const instructions = [system, await contextBlock({ ...ctx, clientId: conv.clientId })].join("\n\n");
   const call = async (toolChoice?: "none") => {
+    const currentConversation = await prisma.conversation.findUniqueOrThrow({ where: { id: conversationId } });
+    const instructions = [system, await contextBlock({ ...ctx, clientId: currentConversation.clientId })].join("\n\n");
     const r = await openai.responses.create({
       model: agent.model?.startsWith("claude-") ? DEFAULT_MODEL : (agent.model || DEFAULT_MODEL),
       instructions,
@@ -227,7 +227,7 @@ export async function replyToConversation(conversationId: string, now = new Date
     await logIntegration(conv.organizationId, "OPENAI", "error", "Falha na chamada à API da OpenAI", { error: (e as Error).message });
     await handoffToHuman(conversationId, `Falha técnica da IA: ${(e as Error).message}`);
     await finish("erro", { toolCalls: toolLog, inTok, outTok, error: (e as Error).message });
-    return { replied: false, handoff: true, reason: "Erro na API do Claude." };
+    return { replied: false, handoff: true, reason: "Erro na API da OpenAI." };
   }
 }
 
