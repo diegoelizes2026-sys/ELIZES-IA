@@ -231,28 +231,30 @@ export const appBarber = {
    * A API usa páginas começando em zero; cada página bem-sucedida é cobrada.
    * Consentimento de WhatsApp nunca é presumido a partir do cadastro do AppBarber.
    */
-  async syncClients(organizationId: string, unitId: string) {
+  async syncClients(organizationId: string, unitId: string, startPage = 0) {
     const unit = await unitWithCode(unitId);
     if (!unit.name.toLocaleLowerCase("pt-BR").includes("shopping")) {
       throw new AppBarberApiError("A importação via API está restrita à unidade Shopping Eusébio.", 400, "UNIT_SCOPE");
     }
+    if (!Number.isInteger(startPage) || startPage < 0) {
+      throw new AppBarberApiError("Informe uma página inicial válida (zero ou maior).", 400, "INVALID_PAGE");
+    }
 
-    let page = 0;
-    let totalPages = 1;
+    // Lotes de 20 páginas por execução: evita ultrapassar o limite de 30 chamadas/minuto.
+    const maxPagesPerRun = 20;
+    let page = startPage;
+    let totalPages: number | null = null;
     let created = 0, updated = 0, skippedNoCellphone = 0, skippedOtherUnit = 0, skippedConflict = 0;
-    let processed = 0;
+    let processed = 0, pagesImported = 0;
 
-    while (page < totalPages) {
+    while (pagesImported < maxPagesPerRun) {
       const rows = (await call<AbClient[]>(organizationId, "/v1/establishment/clients", {
         query: { establishment_code: unit.appbarberCode, pages: page },
       })) ?? [];
 
-      if (page === 0 && rows.length) {
-        const advertised = Number(rows[0].total_pages ?? 1);
-        totalPages = Number.isInteger(advertised) && advertised > 0 ? advertised : 1;
-        if (totalPages > 100) {
-          throw new AppBarberApiError("A API informou mais de 100 páginas. Sincronização interrompida para evitar consumo inesperado; solicite uma importação por partes.", 413, "TOO_MANY_PAGES");
-        }
+      if (rows.length) {
+        const advertised = Number(rows[0].total_pages ?? NaN);
+        if (Number.isInteger(advertised) && advertised > 0) totalPages = advertised;
       }
       if (!rows.length) break;
 
@@ -260,7 +262,7 @@ export const appBarber = {
         processed++;
         const phone = normalizePhone(row.person_cellphone ?? "");
         const personCode = String(row.person_code ?? "");
-        if (!phone || !/^\d+$/.test(personCode)) {
+        if (!phone || !/^\\d+$/.test(personCode)) {
           skippedNoCellphone++;
           continue;
         }
@@ -315,10 +317,13 @@ export const appBarber = {
           created++;
         }
       }
+      pagesImported++;
       page++;
+      if (totalPages !== null && page >= totalPages) break;
     }
 
-    const result = { pages: page, processed, created, updated, skippedNoCellphone, skippedOtherUnit, skippedConflict };
+    const nextPage = totalPages !== null && page < totalPages ? page : null;
+    const result = { pages: pagesImported, startPage, nextPage, totalPages, processed, created, updated, skippedNoCellphone, skippedOtherUnit, skippedConflict };
     await logIntegration(organizationId, "APPBARBER", "info", "Importação de clientes do AppBarber (Shopping Eusébio)", result);
     return result;
   },
