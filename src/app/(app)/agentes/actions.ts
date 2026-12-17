@@ -63,6 +63,7 @@ export async function saveAgentAction(_: ActionState, fd: FormData) {
         unitId,
         personality: str(fd, "personality").slice(0, 2000),
         instructions: str(fd, "instructions").slice(0, 8000),
+        reasoningInstructions: str(fd, "reasoningInstructions").slice(0, 12000),
         informationSource,
         reasoningPolicy,
         unknownAnswerPolicy,
