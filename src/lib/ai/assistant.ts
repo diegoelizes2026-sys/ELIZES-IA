@@ -1,17 +1,17 @@
-// Agentes de IA — atendimento pelo WhatsApp com Claude (Messages API + ferramentas).
+// Agentes de IA — atendimento pelo WhatsApp com OpenAI Responses API + ferramentas.
 // O agente (configurado em /agentes) define personalidade, instruções, objetivo, base de conhecimento,
 // horários, regras de transferência e quais ferramentas pode usar. As REGRAS FIXAS abaixo valem para
 // todos os agentes e não podem ser desativadas pela configuração.
-import Anthropic from "@anthropic-ai/sdk";
+import OpenAI from "openai";
 import type { Agent, KnowledgeItem } from "@prisma/client";
 import { prisma } from "../db";
-import { getIntegration, logIntegration, type ClaudeConfig, type ClaudeSecrets } from "../integrations";
-import { executeTool, toolsFor, type ToolContext } from "./tools";
+import { getIntegration, logIntegration, type OpenAIConfig, type OpenAISecrets } from "../integrations";
+import { executeTool, toolsFor, type ToolContext, type AgentToolDefinition } from "./tools";
 import { sendWhatsApp } from "../whatsapp";
 import { handoffToHuman } from "../conversations";
 import { formatDateBR, todayStr, weekdayNamePt, zonedParts, minToHHMM, hhmmToMin, DEFAULT_TZ } from "../time";
 
-export const DEFAULT_MODEL = "claude-opus-5-5";
+export const DEFAULT_MODEL = "gpt-6.2-sol";
 const MAX_TOOL_ROUNDS = 8;
 const HISTORY_LIMIT = 30;
 
@@ -53,11 +53,11 @@ export function withinBusinessHours(hours: unknown, now: Date, tz = DEFAULT_TZ) 
   return z.minutes >= hhmmToMin(day[0]) && z.minutes < hhmmToMin(day[1]);
 }
 
-export async function getClaude(organizationId: string) {
-  const { config, secrets } = await getIntegration<ClaudeConfig, ClaudeSecrets>(organizationId, "CLAUDE");
-  const apiKey = secrets.apiKey || process.env.ANTHROPIC_API_KEY;
+export async function getOpenAI(organizationId: string) {
+  const { config, secrets } = await getIntegration<OpenAIConfig, OpenAISecrets>(organizationId, "OPENAI");
+  const apiKey = secrets.apiKey || process.env.OPENAI_API_KEY;
   if (!apiKey || config.enabled === false) return null;
-  return new Anthropic({ apiKey });
+  return new OpenAI({ apiKey });
 }
 
 async function contextBlock(ctx: ToolContext) {
@@ -81,10 +81,10 @@ async function contextBlock(ctx: ToolContext) {
   ].join("\n");
 }
 
-async function buildHistory(conversationId: string): Promise<Anthropic.Beta.BetaMessageParam[]> {
+async function buildHistory(conversationId: string): Promise<OpenAI.Responses.ResponseInputItem[]> {
   const msgs = await prisma.message.findMany({ where: { conversationId, status: { not: "falhou" } }, orderBy: { createdAt: "desc" }, take: HISTORY_LIMIT });
   msgs.reverse();
-  const out: Anthropic.Beta.BetaMessageParam[] = [];
+  const out: OpenAI.Responses.ResponseInputItem[] = [];
   for (const m of msgs) {
     const role = m.direction === "IN" ? "user" : "assistant";
     const text = m.author === "USUARIO" ? `[Atendente da equipe]: ${m.body}` : m.body;
@@ -139,10 +139,10 @@ export async function replyToConversation(conversationId: string, now = new Date
     return { replied: Boolean(agent.outOfHoursMessage), handoff: false, reason: "Fora do horário do agente." };
   }
 
-  const claude = await getClaude(conv.organizationId);
-  if (!claude) {
-    await handoffToHuman(conversationId, "IA não configurada (chave da API do Claude ausente).");
-    await finish("erro", { error: "Chave da API do Claude ausente" });
+  const openai = await getOpenAI(conv.organizationId);
+  if (!openai) {
+    await handoffToHuman(conversationId, "IA não configurada (chave da API da OpenAI ausente).");
+    await finish("erro", { error: "Chave da API da OpenAI ausente" });
     return { replied: false, handoff: true, reason: "IA não configurada." };
   }
 
@@ -153,29 +153,27 @@ export async function replyToConversation(conversationId: string, now = new Date
   const ctx: ToolContext = { organizationId: conv.organizationId, agentId: agent.id, conversationId, phone: conv.phone, clientId: conv.clientId, now };
   const tools = toolsFor(agent.tools);
   const system = buildAgentPrompt(agent);
-  const messages: Anthropic.Beta.BetaMessageParam[] = [...history];
+  const messages: OpenAI.Responses.ResponseInputItem[] = [...history];
   const toolLog: { tool: string; ok: boolean }[] = [];
   let inTok = 0, outTok = 0;
 
-  const call = async (extra: Partial<Anthropic.Beta.MessageCreateParamsNonStreaming> = {}) => {
-    const r = await claude.beta.messages.create({
-      model: agent.model || DEFAULT_MODEL,
-      max_tokens: 4000,
-      betas: ["server-side-fallback-2026-07-01"],
-      fallbacks: "default",
-      output_config: { effort: (agent.effort as "low" | "medium" | "high") || "low" },
-      system: [
-        { type: "text", text: system, cache_control: { type: "ephemeral" } },
-        { type: "text", text: await contextBlock({ ...ctx, clientId: (await prisma.conversation.findUniqueOrThrow({ where: { id: conversationId } })).clientId }) },
-      ],
-      tools,
-      messages,
-      ...extra,
+  const responseTools = toolsFor(agent.tools).map((t: AgentToolDefinition) => ({ type: "function" as const, name: t.name, description: t.description, parameters: t.input_schema, strict: t.strict }));
+  const instructions = [system, await contextBlock({ ...ctx, clientId: conv.clientId })].join("\n\n");
+  const call = async (toolChoice?: "none") => {
+    const r = await openai.responses.create({
+      model: agent.model?.startsWith("claude-") ? DEFAULT_MODEL : (agent.model || DEFAULT_MODEL),
+      instructions,
+      input: messages,
+      tools: responseTools,
+      max_output_tokens: 4000,
+      reasoning: { effort: (agent.effort as "low" | "medium" | "high") || "low" },
+      store: false,
+      ...(toolChoice ? { tool_choice: toolChoice } : {}),
     });
-    inTok += r.usage.input_tokens; outTok += r.usage.output_tokens;
+    inTok += r.usage?.input_tokens ?? 0;
+    outTok += r.usage?.output_tokens ?? 0;
     return r;
   };
-  const textOf = (r: Anthropic.Beta.BetaMessage) => r.content.filter((b): b is Anthropic.Beta.BetaTextBlock => b.type === "text").map((b) => b.text).join("\n").trim();
 
   try {
     for (let round = 0; round < MAX_TOOL_ROUNDS; round++) {
@@ -183,35 +181,39 @@ export async function replyToConversation(conversationId: string, now = new Date
       if (fresh.humanControl) { await finish("ignorado", { toolCalls: toolLog, inTok, outTok }); return { replied: false, handoff: false, reason: "Atendente assumiu durante o processamento." }; }
 
       const response = await call();
-      if (response.stop_reason === "refusal") {
+      const refusal = response.output.some((item) =>
+        item.type === "message" && item.content.some((part) => part.type === "refusal")
+      );
+      if (refusal) {
         await handoffToHuman(conversationId, "A IA recusou responder esta mensagem.");
         await finish("transferiu", { toolCalls: toolLog, inTok, outTok, error: "refusal" });
         return { replied: false, handoff: true };
       }
-      const toolUses = response.content.filter((b): b is Anthropic.Beta.BetaToolUseBlock => b.type === "tool_use");
-      if (response.stop_reason === "tool_use" && toolUses.length) {
-        messages.push({ role: "assistant", content: response.content });
-        const results: Anthropic.Beta.BetaToolResultBlockParam[] = [];
+      const functionCalls = response.output.filter((item) => item.type === "function_call");
+      if (functionCalls.length) {
+        messages.push(...(response.output as unknown as OpenAI.Responses.ResponseInputItem[]));
         let handedOff = false;
-        for (const tu of toolUses) {
+        for (const fc of functionCalls) {
+          if (fc.type !== "function_call") continue;
           const cur = await prisma.conversation.findUniqueOrThrow({ where: { id: conversationId } });
-          const r = agent.tools.includes(tu.name) || tu.name === "transferir_para_atendente"
-            ? await executeTool(tu.name, tu.input, { ...ctx, clientId: cur.clientId })
+          let args: unknown = {};
+          try { args = JSON.parse(fc.arguments); } catch { args = {}; }
+          const r = agent.tools.includes(fc.name) || fc.name === "transferir_para_atendente"
+            ? await executeTool(fc.name, args, { ...ctx, clientId: cur.clientId })
             : { ok: false, data: { erro: "Ferramenta não habilitada para este agente." } };
-          toolLog.push({ tool: tu.name, ok: r.ok });
+          toolLog.push({ tool: fc.name, ok: r.ok });
           if (r.handoff) handedOff = true;
-          results.push({ type: "tool_result", tool_use_id: tu.id, content: JSON.stringify(r.data), is_error: !r.ok });
+          messages.push({ type: "function_call_output", call_id: fc.call_id, output: JSON.stringify(r.data) });
         }
-        messages.push({ role: "user", content: results });
         if (handedOff) {
-          const final = textOf(await call({ tool_choice: { type: "none" } })) || "Vou chamar alguém da nossa equipe para continuar seu atendimento. 💈";
+          const final = (await call("none")).output_text.trim() || "Vou chamar alguém da nossa equipe para continuar seu atendimento. 💈";
           await send(final);
           await finish("transferiu", { toolCalls: toolLog, inTok, outTok });
           return { replied: true, handoff: true };
         }
         continue;
       }
-      const text = textOf(response);
+      const text = response.output_text.trim();
       if (!text) break;
       await send(text);
       if (fresh.status === "NOVA") await prisma.conversation.update({ where: { id: conversationId }, data: { status: "IA" } });
@@ -222,7 +224,7 @@ export async function replyToConversation(conversationId: string, now = new Date
     await finish("transferiu", { toolCalls: toolLog, inTok, outTok, error: "limite de passos/sem texto" });
     return { replied: false, handoff: true };
   } catch (e) {
-    await logIntegration(conv.organizationId, "CLAUDE", "error", "Falha na chamada à API do Claude", { error: (e as Error).message });
+    await logIntegration(conv.organizationId, "OPENAI", "error", "Falha na chamada à API da OpenAI", { error: (e as Error).message });
     await handoffToHuman(conversationId, `Falha técnica da IA: ${(e as Error).message}`);
     await finish("erro", { toolCalls: toolLog, inTok, outTok, error: (e as Error).message });
     return { replied: false, handoff: true, reason: "Erro na API do Claude." };
@@ -232,29 +234,38 @@ export async function replyToConversation(conversationId: string, now = new Date
 /** Teste do agente no painel (não envia WhatsApp, não grava agendamentos reais: ferramentas de escrita bloqueadas). */
 export async function testAgent(agentId: string, userText: string, now = new Date()) {
   const agent = await prisma.agent.findUniqueOrThrow({ where: { id: agentId }, include: { knowledge: true } });
-  const claude = await getClaude(agent.organizationId);
-  if (!claude) return { ok: false, text: "Chave da API do Claude não configurada (Integrações → IA)." };
+  const openai = await getOpenAI(agent.organizationId);
+  if (!openai) return { ok: false, text: "Chave da API da OpenAI não configurada (Integrações → IA)." };
   const READ_ONLY = ["listar_unidades", "listar_servicos", "listar_profissionais", "consultar_horarios"];
   const tools = toolsFor(agent.tools.filter((t) => READ_ONLY.includes(t)));
   const ctx: ToolContext = { organizationId: agent.organizationId, agentId, conversationId: "", phone: "", clientId: null, now };
-  const messages: Anthropic.Beta.BetaMessageParam[] = [{ role: "user", content: userText }];
+  const messages: OpenAI.Responses.ResponseInputItem[] = [{ role: "user", content: userText }];
   const run = await prisma.agentRun.create({ data: { agentId, trigger: "teste" } });
   try {
     for (let i = 0; i < 5; i++) {
-      const r = await claude.beta.messages.create({
-        model: agent.model || DEFAULT_MODEL, max_tokens: 2000, betas: ["server-side-fallback-2026-07-01"], fallbacks: "default",
-        output_config: { effort: (agent.effort as "low" | "medium" | "high") || "low" },
-        system: [{ type: "text", text: buildAgentPrompt(agent) + "\n\n[MODO TESTE NO PAINEL: não há cliente real; não crie agendamentos.]" }, { type: "text", text: await contextBlock(ctx) }],
-        tools: tools.length ? tools : undefined, messages,
+      const response = await openai.responses.create({
+        model: agent.model?.startsWith("claude-") ? DEFAULT_MODEL : (agent.model || DEFAULT_MODEL),
+        instructions: buildAgentPrompt(agent) + "\n\n" + await contextBlock(ctx) + "\n\n[MODO TESTE NO PAINEL: não há cliente real; não crie agendamentos.]",
+        input: messages,
+        tools: tools.map((t: AgentToolDefinition) => ({ type: "function" as const, name: t.name, description: t.description, parameters: t.input_schema, strict: t.strict })),
+        max_output_tokens: 2000,
+        reasoning: { effort: (agent.effort as "low" | "medium" | "high") || "low" },
+        store: false,
       });
-      const tus = r.content.filter((b): b is Anthropic.Beta.BetaToolUseBlock => b.type === "tool_use");
-      if (r.stop_reason === "tool_use" && tus.length) {
-        messages.push({ role: "assistant", content: r.content });
-        messages.push({ role: "user", content: await Promise.all(tus.map(async (tu) => { const x = await executeTool(tu.name, tu.input, ctx); return { type: "tool_result" as const, tool_use_id: tu.id, content: JSON.stringify(x.data), is_error: !x.ok }; })) });
+      const calls = response.output.filter((item) => item.type === "function_call");
+      if (calls.length) {
+        messages.push(...(response.output as unknown as OpenAI.Responses.ResponseInputItem[]));
+        for (const fc of calls) {
+          if (fc.type !== "function_call") continue;
+          let args: unknown = {};
+          try { args = JSON.parse(fc.arguments); } catch { args = {}; }
+          const x = await executeTool(fc.name, args, ctx);
+          messages.push({ type: "function_call_output", call_id: fc.call_id, output: JSON.stringify(x.data) });
+        }
         continue;
       }
-      const text = r.content.filter((b): b is Anthropic.Beta.BetaTextBlock => b.type === "text").map((b) => b.text).join("\n").trim();
-      await prisma.agentRun.update({ where: { id: run.id }, data: { finishedAt: new Date(), outcome: "teste", inputTokens: r.usage.input_tokens, outputTokens: r.usage.output_tokens } });
+      const text = response.output_text.trim();
+      await prisma.agentRun.update({ where: { id: run.id }, data: { finishedAt: new Date(), outcome: "teste", inputTokens: response.usage?.input_tokens ?? 0, outputTokens: response.usage?.output_tokens ?? 0 } });
       return { ok: true, text: text || "(sem resposta)" };
     }
     return { ok: false, text: "Limite de passos atingido." };
