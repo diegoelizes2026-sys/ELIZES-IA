@@ -2,10 +2,10 @@
 import { assertUser } from "@/lib/auth";
 import { run, str, type ActionState } from "@/lib/action";
 import { audit } from "@/lib/audit";
-import { getIntegration, saveIntegration, setIntegrationStatus, logIntegration, type ClaudeSecrets, DEFAULT_GRAPH_VERSION } from "@/lib/integrations";
+import { getIntegration, saveIntegration, setIntegrationStatus, logIntegration, type OpenAIConfig, type OpenAISecrets, DEFAULT_GRAPH_VERSION } from "@/lib/integrations";
 import { appBarber } from "@/lib/appbarber";
 import { MODELS } from "@/lib/agents";
-import Anthropic from "@anthropic-ai/sdk";
+import OpenAI from "openai";
 import { randomToken } from "@/lib/crypto";
 
 export async function saveWhatsAppAction(_: ActionState, fd: FormData) {
@@ -27,33 +27,44 @@ export async function saveWhatsAppAction(_: ActionState, fd: FormData) {
   }, "/integracoes");
 }
 
-export async function saveClaudeAction(_: ActionState, fd: FormData) {
+export async function saveOpenAIAction(_: ActionState, fd: FormData) {
   return run(async () => {
     const user = await assertUser("integrations.manage");
     const model = str(fd, "model");
-    if (!MODELS.some((m) => m.value === model)) throw new Error("Modelo inválido.");
-    await saveIntegration(user.organizationId, "CLAUDE", { model, enabled: fd.get("enabled") === "on" }, { apiKey: str(fd, "apiKey") });
-    await audit({ type: "USUARIO", userId: user.id }, "integracao.ia.salvar", "Integration", "CLAUDE", { habilitada: fd.get("enabled") === "on" });
-    return "Configuração da IA salva.";
+    if (!MODELS.some((m) => m.value === model)) throw new Error("Modelo OpenAI inválido.");
+    const enabled = fd.get("enabled") === "on";
+    await saveIntegration(user.organizationId, "OPENAI", { model, enabled }, { apiKey: str(fd, "apiKey") });
+    await audit({ type: "USUARIO", userId: user.id }, "integracao.openai.salvar", "Integration", "OPENAI", { habilitada: enabled });
+    await setIntegrationStatus(user.organizationId, "OPENAI", enabled ? "NAO_CONFIGURADA" : "NAO_CONFIGURADA");
+    return "Configuração da OpenAI salva. Teste a conexão antes de ativar os agentes.";
   }, "/integracoes");
 }
 
-export async function testClaudeAction(_: ActionState) {
+export async function testOpenAIAction(_: ActionState) {
   return run(async () => {
     const user = await assertUser("integrations.manage");
-    const { secrets } = await getIntegration<Record<string, unknown>, ClaudeSecrets>(user.organizationId, "CLAUDE");
-    const apiKey = secrets.apiKey || process.env.ANTHROPIC_API_KEY;
-    if (!apiKey) throw new Error("Nenhuma chave configurada.");
+    const { config, secrets } = await getIntegration<OpenAIConfig, OpenAISecrets>(user.organizationId, "OPENAI");
+    const apiKey = secrets.apiKey || process.env.OPENAI_API_KEY;
+    if (!apiKey) throw new Error("Cadastre a chave da API da OpenAI antes de testar.");
     try {
-      const client = new Anthropic({ apiKey });
-      const m = await client.models.list({ limit: 1 });
-      await setIntegrationStatus(user.organizationId, "CLAUDE", "OK");
-      await logIntegration(user.organizationId, "CLAUDE", "info", "Teste de conexão OK");
-      return `Conexão OK com a API da Anthropic (${m.data.length ? "modelos disponíveis" : "sem modelos listados"}).`;
+      const client = new OpenAI({ apiKey });
+      const response = await client.responses.create({
+        model: config.model || MODELS[0].value,
+        input: "Responda somente com a palavra OK.",
+        max_output_tokens: 16,
+        reasoning: { effort: "low" },
+        store: false,
+      });
+      const answer = response.output_text.trim();
+      if (!answer) throw new Error("A API respondeu sem texto. Confira se o modelo está liberado para sua chave.");
+      await setIntegrationStatus(user.organizationId, "OPENAI", "OK");
+      await logIntegration(user.organizationId, "OPENAI", "info", "Teste de conexão OpenAI concluído", { model: config.model || MODELS[0].value });
+      return `Conexão OpenAI OK. Modelo: ${config.model || MODELS[0].value}. Resposta de teste: ${answer}`;
     } catch (e) {
-      await setIntegrationStatus(user.organizationId, "CLAUDE", "ERRO", (e as Error).message);
-      await logIntegration(user.organizationId, "CLAUDE", "error", "Teste de conexão falhou", { error: (e as Error).message });
-      throw new Error(`Falha: ${(e as Error).message}`);
+      const message = (e as Error).message;
+      await setIntegrationStatus(user.organizationId, "OPENAI", "ERRO", message);
+      await logIntegration(user.organizationId, "OPENAI", "error", "Teste de conexão OpenAI falhou", { error: message });
+      throw new Error(`Falha na OpenAI: ${message}`);
     }
   }, "/integracoes");
 }
