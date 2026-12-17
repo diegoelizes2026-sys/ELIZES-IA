@@ -74,6 +74,9 @@ export default async function AgentPage({ params }: { params: Promise<{ id: stri
               <div className="rounded-lg bg-ink-900/70 p-3 text-xs text-ink-300">
                 <b className="text-white">Ordem de confiança das informações:</b> agenda, serviços, preços e profissionais vêm das ferramentas conectadas ao sistema; cadastro e histórico vêm do banco do ELIZES-IA; políticas, endereço e orientações vêm da base de conhecimento cadastrada pela gestão. O conhecimento geral do GPT não pode substituir dados específicos da barbearia.
               </div>
+              <Field label="Raciocínio personalizado da IA (instruções da gestão)" hint="Escreva como a IA deve analisar cada solicitação, quais etapas seguir, o que conferir antes de responder e quais critérios usar para decidir. Essas regras orientam a resposta; não exibem o raciocínio interno privado do modelo.">
+                <Textarea name="reasoningInstructions" defaultValue={agent.reasoningInstructions} className="min-h-40" placeholder={"Exemplo:\n1. Identifique o que o cliente está pedindo.\n2. Confirme que o atendimento é da unidade selecionada.\n3. Consulte no sistema os serviços, valores e horários atualizados.\n4. Se faltar algum dado, faça uma pergunta objetiva.\n5. Só confirme um agendamento depois do retorno de sucesso da ferramenta.\n6. Se houver dúvida, reclamação ou falha, transfira para a equipe."} />
+              </Field>
             </fieldset>
             <div className="grid gap-3 sm:grid-cols-2">
               <Field label="Mensagem de boas-vindas (primeiro contato)" hint="Opcional."><Textarea name="welcomeMessage" defaultValue={agent.welcomeMessage ?? ""} className="min-h-16" /></Field>
