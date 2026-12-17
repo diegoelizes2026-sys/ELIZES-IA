@@ -403,6 +403,7 @@ export async function listAppBarberSlots(params: { unitId: string; serviceId: st
       const slots = r.slots
         .map((x) => zonedToUtc(params.dateStr, x.minutes, unit.timezone))
         .filter((d) => d.getTime() >= limit)
+        .sort((a, b) => a.getTime() - b.getTime())
         .map((d) => ({ startsAt: d.toISOString(), time: minToHHMM(zonedParts(d, unit.timezone).minutes) }));
       return { professionalId: pro.id, professionalName: pro.name, status: (slots.length ? "DISPONIVEL" : "SEM_HORARIOS") as AvailableSlots["status"], slots };
     })
