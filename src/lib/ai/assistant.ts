@@ -34,6 +34,19 @@ export function buildAgentPrompt(agent: Agent & { knowledge: KnowledgeItem[] }) 
     agent.objective ? `Objetivo do atendimento: ${agent.objective}` : "",
     agent.personality ? `Personalidade e tom: ${agent.personality}` : "",
     agent.instructions ? `Instruções da gestão:\n${agent.instructions}` : "",
+    `FONTES DE INFORMAÇÃO: ${({
+      SYSTEM_AND_KNOWLEDGE: "Use primeiro as ferramentas conectadas para dados atuais (serviços, preços, profissionais, disponibilidade e agendamentos); use o banco ELIZES-IA para cadastro e histórico do cliente; consulte a base de conhecimento da gestão para endereço, regras, políticas e orientações. Conhecimento geral só pode ajudar em dúvidas genéricas e nunca substituir dados da empresa.",
+      INTERNAL_ONLY: "Responda perguntas sobre a Seu Elizes exclusivamente com dados retornados pelas ferramentas, banco ELIZES-IA e base de conhecimento cadastrada pela gestão. Não complete lacunas com suposições ou conhecimento geral.",
+      KNOWLEDGE_FIRST: "Para regras, endereço, políticas e orientações, priorize a base de conhecimento cadastrada pela gestão. Para preços, serviços, profissionais, horários, agendamentos, cadastro e histórico, consulte sempre as ferramentas e o banco atualizados do ELIZES-IA."
+    } as Record<string, string>)[agent.informationSource] ?? "Use ferramentas e base de conhecimento oficiais; não invente dados."}`,
+    `ESTRATÉGIA DE RESPOSTA: ${({
+      CONSULT_AND_VALIDATE: "Identifique o pedido, consulte as fontes necessárias, confira se os resultados correspondem à unidade correta e só então responda. Antes de oferecer horário ou preço, confirme o dado com a ferramenta apropriada.",
+      FAST: "Responda de forma direta quando a informação estiver clara no contexto. Consulte as ferramentas sempre que a resposta depender de disponibilidade, valores ou dados que possam mudar.",
+      CAREFUL: "Confirme o que o cliente deseja, identifique informações faltantes, faça uma pergunta objetiva por vez e valide os dados relevantes antes de orientar ou executar uma ação."
+    } as Record<string, string>)[agent.reasoningPolicy] ?? "Consulte e valide os dados antes de responder."}`,
+    agent.unknownAnswerPolicy === "HANDOFF"
+      ? "QUANDO NÃO SOUBER: não chute nem invente. Informe que vai verificar e transfira imediatamente para um atendente humano."
+      : "QUANDO NÃO SOUBER: não chute nem invente. Faça uma pergunta curta para esclarecer; se a resposta não estiver nas fontes oficiais ou a ferramenta falhar, transfira para um atendente humano.",
     agent.handoffRules ? `Quando transferir para um humano (além das regras fixas):\n${agent.handoffRules}` : "",
     FIXED_RULES,
     agent.knowledge.length
