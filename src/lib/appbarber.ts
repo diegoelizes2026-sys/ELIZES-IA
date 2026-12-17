@@ -262,7 +262,7 @@ export const appBarber = {
         processed++;
         const phone = normalizePhone(row.person_cellphone ?? "");
         const personCode = String(row.person_code ?? "");
-        if (!phone || !/^\\d+$/.test(personCode)) {
+        if (!phone || !/^\d+$/.test(personCode)) {
           skippedNoCellphone++;
           continue;
         }
