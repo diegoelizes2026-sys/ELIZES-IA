@@ -3,7 +3,7 @@ import { z } from "zod";
 import { assertUser, assertUnit } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { run, str, optStr, cents, type ActionState } from "@/lib/action";
-import { listAvailableSlots, createAppointment, cancelAppointment, completeAppointment, setAppointmentStatus, rescheduleAppointment, type AvailableSlots } from "@/lib/booking";
+import { listAvailableSlots, listAppBarberSlots, createAppointment, cancelAppointment, completeAppointment, setAppointmentStatus, rescheduleAppointment, type AvailableSlots } from "@/lib/booking";
 import { normalizePhone } from "@/lib/phone";
 import { audit } from "@/lib/audit";
 
@@ -11,7 +11,12 @@ export async function getSlotsAction(input: { unitId: string; serviceId: string;
   try {
     const user = await assertUser("agenda.manage");
     assertUnit(user, input.unitId);
-    return { ok: true, data: await listAvailableSlots({ unitId: input.unitId, serviceId: input.serviceId, dateStr: input.date, professionalId: input.professionalId || null }) };
+    const unit = await prisma.unit.findUniqueOrThrow({ where: { id: input.unitId }, select: { agendaSource: true } });
+    const params = { unitId: input.unitId, serviceId: input.serviceId, dateStr: input.date, professionalId: input.professionalId || null };
+    const data = unit.agendaSource === "APPBARBER"
+      ? await listAppBarberSlots(params)
+      : await listAvailableSlots(params);
+    return { ok: true, data };
   } catch (e) {
     return { ok: false, message: (e as Error).message };
   }
