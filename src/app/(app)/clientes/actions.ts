@@ -5,6 +5,7 @@ import { run, str, optStr, type ActionState } from "@/lib/action";
 import { normalizePhone } from "@/lib/phone";
 import { audit } from "@/lib/audit";
 import { importRows, parseSheet } from "@/lib/import";
+import { appBarber } from "@/lib/appbarber";
 
 export async function saveClientAction(_: ActionState, fd: FormData) {
   return run(async () => {
@@ -81,4 +82,37 @@ export async function importAction(_: ActionState, fd: FormData) {
     const err = r.errors.length ? ` ${r.errors.length} linha(s) com erro: ${r.errors.slice(0, 5).join("; ")}${r.errors.length > 5 ? "…" : ""}` : "";
     return kind === "clientes" ? `Importação concluída: ${r.created} novos, ${r.updated} atualizados.${err}` : `Importação concluída: ${r.visits} atendimentos registrados.${err}`;
   }, ["/clientes", "/crm"]);
+}
+
+
+/** Importação manual da base de clientes, limitada ao Shopping Eusébio. */
+export async function syncAppBarberClientsAction(_: ActionState, fd: FormData) {
+  return run(async () => {
+    const user = await assertUser("clients.manage");
+    const unitId = str(fd, "unitId");
+    assertUnit(user, unitId);
+    const unit = await prisma.unit.findFirst({ where: { id: unitId, organizationId: user.organizationId } });
+    if (!unit || !unit.name.toLocaleLowerCase("pt-BR").includes("shopping")) {
+      throw new Error("Esta sincronização está restrita à unidade Shopping Eusébio.");
+    }
+    const r = await appBarber.syncClients(user.organizationId, unitId);
+    return `Clientes AppBarber (Shopping Eusébio): ${r.created} novos, ${r.updated} atualizados, ${r.pages} página(s) consultada(s). Ignorados: ${r.skippedNoCellphone} sem celular, ${r.skippedOtherUnit} vinculados a outra unidade, ${r.skippedConflict} com conflito de cadastro. Nenhuma mensagem foi enviada; consentimentos foram preservados.`;
+  }, ["/clientes", "/crm", "/clientes/importar"]);
+}
+
+/** Importa histórico realizado em um período máximo de 31 dias, exclusivamente no Shopping Eusébio. */
+export async function syncAppBarberHistoryAction(_: ActionState, fd: FormData) {
+  return run(async () => {
+    const user = await assertUser("clients.manage");
+    const unitId = str(fd, "unitId");
+    assertUnit(user, unitId);
+    const unit = await prisma.unit.findFirst({ where: { id: unitId, organizationId: user.organizationId } });
+    if (!unit || !unit.name.toLocaleLowerCase("pt-BR").includes("shopping")) {
+      throw new Error("Esta sincronização está restrita à unidade Shopping Eusébio.");
+    }
+    const startDate = str(fd, "startDate");
+    const endDate = str(fd, "endDate");
+    const r = await appBarber.syncClientHistory(user.organizationId, unitId, startDate, endDate);
+    return `Histórico do Shopping Eusébio (${startDate} a ${endDate}): ${r.visits} atendimento(s) importado(s), ${r.clientsCreated} cliente(s) criado(s), ${r.duplicates} duplicado(s) ignorado(s), ${r.skipped} registro(s) incompleto(s) ignorado(s), ${r.skippedOtherUnit} telefone(s) já vinculado(s) a outra unidade. `;
+  }, ["/clientes", "/crm", "/clientes/importar"]);
 }
