@@ -17,7 +17,6 @@ import { prisma } from "./db";
 import { getIntegration, logIntegration, setIntegrationStatus, type AppBarberConfig, type AppBarberSecrets, type AppBarberOperation } from "./integrations";
 import { addDaysStr, todayStr, isValidDateStr, zonedToUtc } from "./time";
 import { normalizePhone } from "./phone";
-import { attributeRecovery } from "./booking";
 
 export const APPBARBER_DEFAULT_BASE = "https://api.appbarber.com";
 
@@ -346,6 +345,7 @@ export const appBarber = {
     const rows = (await call<AbHistory[]>(organizationId, "/v1/appointments/history", {
       query: { establishment_code: unit.appbarberCode, start_date: startDate, end_date: endDate, status_type: 2 },
     })) ?? [];
+    const { attributeRecovery } = await import("./booking");
 
     let visits = 0, clientsCreated = 0, duplicates = 0, skipped = 0, skippedOtherUnit = 0;
     const professionals = await prisma.professional.findMany({ where: { unitId } });
