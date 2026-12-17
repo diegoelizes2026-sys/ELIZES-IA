@@ -1,14 +1,14 @@
 import Link from "next/link";
 import { prisma } from "@/lib/db";
 import { requireUser } from "@/lib/auth";
-import { getIntegration, DEFAULT_GRAPH_VERSION, type AppBarberConfig, type AppBarberSecrets, type ClaudeConfig, type ClaudeSecrets, type WhatsAppConfig, type WhatsAppSecrets } from "@/lib/integrations";
+import { getIntegration, DEFAULT_GRAPH_VERSION, type AppBarberConfig, type AppBarberSecrets, type OpenAIConfig, type OpenAISecrets, type WhatsAppConfig, type WhatsAppSecrets } from "@/lib/integrations";
 import { APPBARBER_OPERATIONS, APPBARBER_DEFAULT_BASE } from "@/lib/appbarber";
 import { MODELS } from "@/lib/agents";
 import { maskSecret } from "@/lib/crypto";
 import { formatDateTimeBR } from "@/lib/time";
 import { PageHeader, Card, Badge, Input, Select, Field, Alert, Table, Td, type BadgeColor } from "@/components/ui";
 import { ActionForm } from "@/components/action-form";
-import { saveWhatsAppAction, saveClaudeAction, testClaudeAction, saveAppBarberAction, testAppBarberAction, syncAppBarberAction } from "./actions";
+import { saveWhatsAppAction, saveOpenAIAction, testOpenAIAction, saveAppBarberAction, testAppBarberAction, syncAppBarberAction } from "./actions";
 
 const ST: Record<string, BadgeColor> = { OK: "green", ERRO: "red", NAO_CONFIGURADA: "yellow" };
 const saved = (v?: string) => (v ? `Salvo: ${maskSecret(v)} — deixe vazio para manter` : "Não configurado");
@@ -18,9 +18,9 @@ export default async function IntegracoesPage() {
   const org = user.organizationId;
   const [wa, ai, ab, logs] = await Promise.all([
     getIntegration<WhatsAppConfig, WhatsAppSecrets>(org, "WHATSAPP"),
-    getIntegration<ClaudeConfig, ClaudeSecrets>(org, "CLAUDE"),
+    getIntegration<OpenAIConfig, OpenAISecrets>(org, "OPENAI"),
     getIntegration<AppBarberConfig, AppBarberSecrets>(org, "APPBARBER"),
-    prisma.integrationLog.findMany({ where: { organizationId: org, provider: { in: ["APPBARBER", "CLAUDE"] } }, orderBy: { createdAt: "desc" }, take: 30 }),
+    prisma.integrationLog.findMany({ where: { organizationId: org, provider: { in: ["APPBARBER", "OPENAI"] } }, orderBy: { createdAt: "desc" }, take: 30 }),
   ]);
   const status = (r: typeof wa.row) => <Badge color={ST[r?.status ?? "NAO_CONFIGURADA"] ?? "gray"}>{r?.status ?? "NAO_CONFIGURADA"}</Badge>;
 
@@ -43,15 +43,15 @@ export default async function IntegracoesPage() {
         <p className="mt-3 text-xs text-ink-400">Números, status e modelos aprovados: <Link href="/whatsapp" className="text-brand-400">WhatsApp</Link>.</p>
       </Card>
 
-      <Card title="Inteligência artificial (Claude – Anthropic)" subtitle="Usada pelos agentes de IA. Sem chave, nenhuma resposta automática é enviada." action={status(ai.row)}>
-        <ActionForm action={saveClaudeAction} submitLabel="Salvar IA">
+      <Card title="Inteligência artificial (OpenAI)" subtitle="Usada pelos agentes de IA. Sem chave, nenhuma resposta automática é enviada." action={status(ai.row)}>
+        <ActionForm action={saveOpenAIAction} submitLabel="Salvar IA OpenAI">
           <div className="grid gap-3 sm:grid-cols-3">
-            <Field label="Chave da API" hint={saved(ai.secrets.apiKey)}><Input name="apiKey" type="password" autoComplete="new-password" /></Field>
+            <Field label="Chave da API da OpenAI" hint={saved(ai.secrets.apiKey)}><Input name="apiKey" type="password" autoComplete="new-password" /></Field>
             <Field label="Modelo padrão de novos agentes"><Select name="model" defaultValue={ai.config.model ?? MODELS[0].value}>{MODELS.map((m) => <option key={m.value} value={m.value}>{m.label}</option>)}</Select></Field>
             <label className="flex items-center gap-2 self-end pb-2 text-sm"><input type="checkbox" name="enabled" defaultChecked={ai.config.enabled !== false} className="accent-orange-500" /> IA habilitada</label>
           </div>
         </ActionForm>
-        <div className="mt-3"><ActionForm action={testClaudeAction} submitLabel="Testar conexão" variant="secondary" inline /></div>
+        <div className="mt-3"><ActionForm action={testOpenAIAction} submitLabel="Testar conexão OpenAI" variant="secondary" inline /></div>
         {ai.row?.lastError && <p className="mt-2 text-xs text-red-300">Último erro: {ai.row.lastError}</p>}
       </Card>
 
@@ -92,7 +92,7 @@ export default async function IntegracoesPage() {
         </div>
       </Card>
 
-      <Card title="Registro de erros e eventos (AppBarber e IA)">
+      <Card title="Registro de erros e eventos (AppBarber e OpenAI)">
         <Table head={["Quando", "Integração", "Nível", "Mensagem", "Detalhes"]} empty="Sem registros.">
           {logs.map((l) => (
             <tr key={l.id}>
