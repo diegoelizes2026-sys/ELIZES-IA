@@ -18,15 +18,17 @@ export async function saveUnitAction(_: ActionState, fd: FormData) {
     if (codeStr && !/^\d{1,9}$/.test(codeStr)) throw new Error("Código do AppBarber inválido (somente números).");
     const appbarberCode = codeStr ? Number(codeStr) : null;
     if (str(fd, "agendaSource") === "APPBARBER" && !appbarberCode) throw new Error("Informe o código do estabelecimento no AppBarber para usar a agenda do AppBarber.");
+    const makePilot = fd.get("isPilot") === "on";
+    if (makePilot && !before.isPilot) await prisma.unit.updateMany({ where: { organizationId: before.organizationId, NOT: { id } }, data: { isPilot: false } });
     await prisma.unit.update({
       where: { id },
       data: {
         name: str(fd, "name"), address: optStr(fd, "address"), phone: optStr(fd, "phone"), googleReviewUrl: optStr(fd, "googleReviewUrl"),
-        enabled, agendaSource: str(fd, "agendaSource") as AgendaSource, slotStepMin, appbarberCode,
+        enabled, isPilot: makePilot, agendaSource: str(fd, "agendaSource") as AgendaSource, slotStepMin, appbarberCode,
         settings: { ...(before.settings as object), minLeadMin: Math.max(0, minLeadMin || 0), maxDaysAhead: Math.max(1, maxDaysAhead || 60) },
       },
     });
-    await audit({ type: "USUARIO", userId: user.id }, "unidade.configurar", "Unit", id, { habilitada: enabled, agenda: str(fd, "agendaSource") }, id);
+    await audit({ type: "USUARIO", userId: user.id }, "unidade.configurar", "Unit", id, { habilitada: enabled, piloto: makePilot, agenda: str(fd, "agendaSource") }, id);
     return "Unidade salva.";
   }, "/unidades");
 }

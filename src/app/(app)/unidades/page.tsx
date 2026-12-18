@@ -12,7 +12,7 @@ export default async function UnidadesPage() {
   });
   return (
     <>
-      <PageHeader title="Unidades" subtitle="Cada unidade tem profissionais, agenda, clientes, campanhas e configurações próprias. Piloto: Centro do Aquiraz." />
+      <PageHeader title="Unidades" subtitle={`Cada unidade tem profissionais, agenda, clientes, campanhas e configurações próprias. Piloto: ${units.find((u) => u.isPilot)?.name ?? "nenhuma"}.`} />
       <div className="grid gap-4 lg:grid-cols-3">
         {units.map((u) => {
           const s = u.settings as { minLeadMin?: number; maxDaysAhead?: number };
@@ -36,7 +36,8 @@ export default async function UnidadesPage() {
                   </Field>
                   <Field label="Código no AppBarber" hint="establishment_code da unidade"><Input name="appbarberCode" inputMode="numeric" defaultValue={u.appbarberCode ?? ""} /></Field>
                 </div>
-                <label className="flex items-center gap-2 text-sm"><input type="checkbox" name="enabled" defaultChecked={u.enabled} className="accent-orange-500" /> Habilitar IA e automações nesta unidade</label>
+                <label className="flex items-start gap-2 text-sm"><input type="checkbox" name="enabled" defaultChecked={u.enabled} className="mt-1 accent-orange-500" /><span>Habilitar IA e automações nesta unidade<span className="block text-xs text-ink-400">Deixe desmarcado nas unidades atendidas por outro sistema (ex.: Lifty).</span></span></label>
+                <label className="flex items-start gap-2 text-sm"><input type="checkbox" name="isPilot" defaultChecked={u.isPilot} className="mt-1 accent-orange-500" /><span>Unidade piloto<span className="block text-xs text-ink-400">A primeira a usar a IA própria. Só uma por vez; o passo a passo do Painel segue esta unidade.</span></span></label>
               </ActionForm>
             </Card>
           );

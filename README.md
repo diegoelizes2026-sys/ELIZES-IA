@@ -9,11 +9,10 @@ Plataforma própria de atendimento inteligente, automação comercial, recupera�
 
 O painel reúne as unidades e a visão consolidada do administrador.
 
-> **Situação real das integrações.** O sistema funciona por completo com a agenda própria.
-> Para enviar e receber mensagens e para a IA responder, é preciso cadastrar as credenciais oficiais:
-> Meta / WhatsApp Business Platform e a chave da API do Claude.
->
-> O **AppBarber** não tem documentação pública de API. A integração está preparada (configuração, teste de conexão, registro de erros), mas nenhuma operação foi inventada. Veja [docs/INTEGRACOES.md](docs/INTEGRACOES.md).
+> **Situação real das integrações.** O sistema está em produção (Vercel + Supabase) com a agenda própria.
+> - **AppBarber:** integrado pela API oficial de parceiros (serviços, profissionais, horários livres, criação de agendamentos e detecção de cancelamentos), saindo por um IP fixo liberado pelo AppBarber. Cancelar ou remarcar pela API não existe: a recepção faz no AppBarber. Detalhes em [docs/INTEGRACOES.md](docs/INTEGRACOES.md).
+> - **WhatsApp:** Cloud API oficial da Meta pelo cadastro incorporado (v5), com coexistência do app WhatsApp Business. Exige que o app da Meta seja Tech Provider (empresa verificada + App Review). Veja [docs/WHATSAPP-OFICIAL.md](docs/WHATSAPP-OFICIAL.md).
+> - **IA:** só responde com a chave da API configurada em Integrações e nas unidades com "Habilitar IA" marcado. Unidades atendidas por outro sistema (ex.: Lifty) ficam com a IA desligada e sem número conectado aqui.
 
 ## Módulos
 
