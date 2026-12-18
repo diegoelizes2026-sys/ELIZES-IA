@@ -12,7 +12,12 @@ export async function GET(req: NextRequest) {
   const p = req.nextUrl.searchParams;
   if (p.get("hub.mode") !== "subscribe") return new NextResponse("Bad request", { status: 400 });
   const org = await orgByVerifyToken(p.get("hub.verify_token") ?? "");
-  if (!org) return new NextResponse("Forbidden", { status: 403 });
+  if (!org) {
+    // Sem expor o token: registra só que a verificação foi recusada (aparece nos logs da Vercel).
+    console.warn("[webhook whatsapp] verificação recusada: o token enviado não confere com nenhum token salvo em Integrações → WhatsApp");
+    await logIntegration(null, "WHATSAPP", "warn", "Verificação do webhook recusada: token não confere");
+    return new NextResponse("Forbidden", { status: 403 });
+  }
   await logIntegration(org, "WHATSAPP", "info", "Webhook verificado pela Meta");
   return new NextResponse(p.get("hub.challenge") ?? "", { status: 200, headers: { "Content-Type": "text/plain" } });
 }

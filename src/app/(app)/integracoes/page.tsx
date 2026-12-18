@@ -8,7 +8,7 @@ import { maskSecret } from "@/lib/crypto";
 import { formatDateTimeBR } from "@/lib/time";
 import { PageHeader, Card, Badge, Input, Select, Field, Alert, Table, Td, type BadgeColor } from "@/components/ui";
 import { ActionForm } from "@/components/action-form";
-import { saveWhatsAppAction, saveOpenAIAction, testOpenAIAction, saveAppBarberAction, testAppBarberAction, syncAppBarberAction } from "./actions";
+import { testWebhookAction, saveWhatsAppAction, saveOpenAIAction, testOpenAIAction, saveAppBarberAction, testAppBarberAction, syncAppBarberAction } from "./actions";
 
 const ST_LABEL: Record<string, string> = { OK: "Conectado", ERRO: "Com erro", NAO_CONFIGURADA: "Não configurado" };
 const ST: Record<string, BadgeColor> = { OK: "green", ERRO: "red", NAO_CONFIGURADA: "yellow" };
@@ -41,6 +41,11 @@ export default async function IntegracoesPage() {
             <label className="flex items-center gap-2 self-end pb-2 text-sm"><input type="checkbox" name="genVerify" className="accent-orange-500" /> Gerar um token de verificação aleatório</label>
           </div>
         </ActionForm>
+        <div className="mt-4 rounded-xl border border-ink-700 p-3">
+          <div className="text-sm font-medium">Webhook da Meta</div>
+          <p className="mb-2 text-xs text-ink-400">URL de callback: <code className="break-all">{`${process.env.APP_URL ?? ""}/api/webhooks/whatsapp`}</code> · Token de verificação: o mesmo salvo acima. Teste aqui antes de clicar em &quot;Verificar e salvar&quot; na Meta.</p>
+          <ActionForm action={testWebhookAction} submitLabel="Testar webhook" variant="secondary" inline />
+        </div>
         <p className="mt-3 text-xs text-ink-400">Números, status e modelos aprovados: <Link href="/whatsapp" className="text-brand-400">WhatsApp</Link>.</p>
       </Card>
 
