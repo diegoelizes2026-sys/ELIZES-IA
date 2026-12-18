@@ -3,7 +3,7 @@
 import crypto from "node:crypto";
 import { Prisma, type WhatsAppNumber } from "@prisma/client";
 import { prisma } from "./db";
-import { getIntegration, logIntegration, DEFAULT_GRAPH_VERSION, type WhatsAppConfig, type WhatsAppSecrets } from "./integrations";
+import { getIntegration, envSecrets, logIntegration, DEFAULT_GRAPH_VERSION, type WhatsAppConfig, type WhatsAppSecrets } from "./integrations";
 import { decryptJson, timingSafeEqualStr } from "./crypto";
 import { phoneVariants } from "./phone";
 
@@ -89,6 +89,13 @@ export async function orgByVerifyToken(token: string) {
   for (const r of rows) {
     const v = decryptJson<WhatsAppSecrets>(r.secretsEnc)?.verifyToken;
     if (v && timingSafeEqualStr(v, token)) return r.organizationId;
+  }
+  // Token da variável WHATSAPP_VERIFY_TOKEN: só vale para uma empresa que não salvou token próprio em Integrações.
+  const envToken = envSecrets("WHATSAPP").verifyToken;
+  if (envToken && timingSafeEqualStr(envToken, token)) {
+    const withToken = new Set(rows.filter((r) => decryptJson<WhatsAppSecrets>(r.secretsEnc)?.verifyToken).map((r) => r.organizationId));
+    const orgs = (await prisma.organization.findMany({ select: { id: true } })).filter((o) => !withToken.has(o.id));
+    if (orgs.length === 1) return orgs[0].id;
   }
   return null;
 }

@@ -17,13 +17,15 @@ const handlers = new Map<string, Handler>();
 export function registerJob(type: string, fn: Handler) { handlers.set(type, fn); }
 
 /** Reivindica jobs vencidos com FOR UPDATE SKIP LOCKED (seguro com vários workers). */
-async function claim(limit: number) {
+async function claim(limit: number, types?: string[]) {
+  const onlyTypes = types?.length ? Prisma.sql`AND type IN (${Prisma.join(types)})` : Prisma.empty;
   return prisma.$queryRaw<{ id: string; type: string; payload: Record<string, unknown>; attempts: number; maxAttempts: number }[]>`
     UPDATE "Job" SET status = 'EXECUTANDO', "lockedAt" = now(), attempts = attempts + 1, "updatedAt" = now()
     WHERE id IN (
       SELECT id FROM "Job"
-      WHERE (status = 'PENDENTE' AND "runAt" <= now())
-         OR (status = 'EXECUTANDO' AND "lockedAt" < now() - interval '10 minutes')
+      WHERE ((status = 'PENDENTE' AND "runAt" <= now())
+         OR (status = 'EXECUTANDO' AND "lockedAt" < now() - interval '10 minutes'))
+         ${onlyTypes}
       ORDER BY "runAt" LIMIT ${limit}
       FOR UPDATE SKIP LOCKED
     )
@@ -31,8 +33,9 @@ async function claim(limit: number) {
   `;
 }
 
-export async function runDueJobs(limit = 20) {
-  const jobs = await claim(limit);
+/** Executa os jobs vencidos. Com `types`, só os desses tipos (ex.: responder a IA logo que a mensagem chega). */
+export async function runDueJobs(limit = 20, types?: string[]) {
+  const jobs = await claim(limit, types);
   const results: { id: string; type: string; ok: boolean; error?: string }[] = [];
   for (const job of jobs) {
     const fn = handlers.get(job.type);

@@ -190,7 +190,7 @@ export async function handleInboundMessage(
     return { conversationId: conv.id, action: "human" as const };
   }
   if (fresh.agentId !== agent.id) await prisma.conversation.update({ where: { id: conv.id }, data: { agentId: agent.id } });
-  await enqueueJob("ai.reply", { conversationId: conv.id }, { runAt: new Date(now.getTime() + 2000), uniqueKey: m.waMessageId ? `ai:${m.waMessageId}` : undefined });
+  await enqueueJob("ai.reply", { conversationId: conv.id }, { uniqueKey: m.waMessageId ? `ai:${m.waMessageId}` : undefined }); // roda já pelo webhook (sem depender do agendador)
   return { conversationId: conv.id, action: "ai" as const };
 }
 

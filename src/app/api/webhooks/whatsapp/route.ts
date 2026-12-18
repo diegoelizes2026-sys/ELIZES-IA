@@ -1,11 +1,14 @@
 // Webhook oficial do WhatsApp Business Platform (Cloud API).
-import { NextResponse, type NextRequest } from "next/server";
+import { NextResponse, after, type NextRequest } from "next/server";
 import { prisma } from "@/lib/db";
 import { orgByVerifyToken, verifyWebhookSignature } from "@/lib/whatsapp";
 import { processWebhookPayload, payloadNumberIds, payloadWabaIds, type WaPayload } from "@/lib/conversations";
 import { logIntegration } from "@/lib/integrations";
 import { registerHandlers } from "@/lib/worker";
 import { runDueJobs } from "@/lib/jobs";
+
+// A resposta da IA roda depois de responder à Meta (after), dentro deste limite.
+export const maxDuration = 60;
 
 /** Handshake de verificação (hub.challenge). */
 export async function GET(req: NextRequest) {
@@ -46,7 +49,13 @@ export async function POST(req: NextRequest) {
     const stats = await processWebhookPayload(payload);
     // Responde rápido; a IA roda pela fila. Processa um pequeno lote agora para reduzir a latência.
     registerHandlers();
-    runDueJobs(5).catch((e) => console.error("jobs", e));
+    // Resposta da IA logo após a mensagem, sem depender do agendador (/api/cron/tick).
+    // Primeiro a IA; depois o lote normal (antes rodava solto e podia ser interrompido ao responder).
+    const work = async () => {
+      if (stats.messages) await runDueJobs(5, ["ai.reply"]).catch((e) => console.error("ai.reply", e));
+      await runDueJobs(5).catch((e) => console.error("jobs", e));
+    };
+    try { after(work); } catch { void work(); } // fora de uma requisição do Next (ex.: testes) roda direto
     return NextResponse.json({ ok: true, ...stats });
   } catch (e) {
     for (const org of orgs) await logIntegration(org, "WHATSAPP", "error", "Falha ao processar webhook", { error: (e as Error).message });

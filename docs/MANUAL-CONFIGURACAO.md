@@ -23,6 +23,7 @@ Copie `.env.example` para `.env` (ou configure no painel da hospedagem):
 | `CRON_SECRET` | `openssl rand -hex 32` |
 | `APP_URL` | URL pública, ex.: `https://painel.seuelizes.com.br` |
 | `ADMIN_EMAIL` / `ADMIN_PASSWORD` | Primeiro administrador. Se a senha ficar vazia, uma senha é gerada e impressa no terminal |
+| `WHATSAPP_VERIFY_TOKEN`, `WHATSAPP_APP_SECRET`, `WHATSAPP_ACCESS_TOKEN`, `OPENAI_API_KEY` (opcionais) | Alternativa às telas de Integrações. Só valem para os campos **não** salvos lá (o que foi salvo pela tela tem prioridade) e nunca são gravados no banco. O token de verificação pelo ambiente só vale quando há uma única empresa |
 
 Nunca coloque essas variáveis no código nem no repositório. O `.gitignore` já bloqueia os arquivos `.env*`.
 
@@ -64,6 +65,7 @@ Respostas da IA, campanhas, automações e fluxos rodam numa fila. Escolha uma o
   ```bash
   curl -fsS -X POST -H "Authorization: Bearer $CRON_SECRET" https://SEU_DOMINIO/api/cron/tick
   ```
+  A resposta da IA a uma mensagem recebida já roda pelo próprio webhook, logo após a mensagem chegar. O agendador continua necessário para automações, fluxos agendados, lembretes e sincronização.
 
 O webhook do WhatsApp também processa a fila logo após receber mensagens. Monitoramento: `GET /api/health`.
 
