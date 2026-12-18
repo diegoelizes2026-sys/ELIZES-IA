@@ -40,14 +40,11 @@ export function Shell({ items, user, logout, children }: { items: NavItem[]; use
   );
   const brand = (
     <div className="px-5 pt-5">
-      <div className="flex items-center gap-2.5">
-        <div className="grid h-9 w-9 place-items-center rounded-xl bg-brand-500 text-black"><Scissors size={18} /></div>
-        <div className="leading-tight">
-          <div className="text-[13px] font-extrabold tracking-wide text-white">SEU ELIZES</div>
-          <div className="text-[11px] font-bold tracking-[0.2em] text-brand-400">IA</div>
-        </div>
-      </div>
-      <p className="mt-2 text-[11px] text-ink-400">Gestão, atendimento e recuperação de clientes</p>
+      <Link href="/" onClick={() => setOpen(false)} className="block">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src="/logo.png" alt="Barbershop Seu Elizes Prime" width={508} height={282} className="mx-auto h-auto w-32" />
+      </Link>
+      <p className="mt-2 text-center text-[11px] font-semibold tracking-[0.2em] text-brand-400">PAINEL IA</p>
     </div>
   );
   const footer = (
@@ -77,7 +74,8 @@ export function Shell({ items, user, logout, children }: { items: NavItem[]; use
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="sticky top-0 z-30 flex items-center gap-3 border-b border-ink-800 bg-ink-900/90 px-4 py-3 backdrop-blur lg:hidden">
           <button onClick={() => setOpen(true)} aria-label="Abrir menu" className="text-white"><Menu /></button>
-          <span className="text-sm font-extrabold tracking-wide">SEU ELIZES <span className="text-brand-400">IA</span></span>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src="/logo.png" alt="Seu Elizes" width={508} height={282} className="h-9 w-auto rounded-lg bg-[#17171a] px-2 py-0.5" />
         </header>
         <main className="mx-auto w-full max-w-[1400px] flex-1 px-4 py-6 sm:px-6 lg:px-8">{children}</main>
       </div>

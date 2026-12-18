@@ -5,7 +5,7 @@ export function middleware(req: NextRequest) {
   const { pathname } = req.nextUrl;
   const publicPages = ["/login", "/privacidade", "/termos", "/exclusao-de-dados"];
   const normalizedPath = pathname.endsWith("/") ? pathname.slice(0, -1) : pathname;
-  if (pathname.startsWith("/api/") || pathname.startsWith("/_next") || pathname === "/favicon.ico" || publicPages.includes(normalizedPath)) {
+  if (pathname.startsWith("/api/") || pathname.startsWith("/_next") || ["/favicon.ico", "/logo.png", "/icon.png"].includes(pathname) || publicPages.includes(normalizedPath)) {
     return NextResponse.next();
   }
   if (!req.cookies.get("se_session")) return NextResponse.redirect(new URL("/login", req.url));
