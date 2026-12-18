@@ -123,7 +123,7 @@ export default async function AgentPage({ params }: { params: Promise<{ id: stri
 
         <div className="space-y-6">
           <Card title="Testar agente"><TestConsole agentId={agent.id} /></Card>
-          <Card title="Base de conhecimento" subtitle="Informações oficiais que o agente pode usar (endereço, políticas, formas de pagamento…).">
+          <Card title="Base de conhecimento" subtitle="Informações oficiais que o agente pode usar (endereço, políticas, formas de pagamento…)." action={<Link href="/agentes/parametros" className="text-xs text-brand-400 hover:underline">Parâmetros da IA por unidade →</Link>}>
             <div className="space-y-3">
               {agent.knowledge.map((k) => (
                 <details key={k.id} className="rounded-xl border border-ink-700 p-2">

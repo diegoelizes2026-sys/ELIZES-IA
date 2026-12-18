@@ -25,7 +25,9 @@ export default async function AgentesPage() {
 
   return (
     <div className="space-y-6">
-      <PageHeader title="Agentes de IA" subtitle="Crie agentes com personalidade, instruções, base de conhecimento, horários, regras de transferência e ferramentas próprias." />
+      <PageHeader title="Agentes de IA" subtitle="Crie agentes com personalidade, instruções, base de conhecimento, horários, regras de transferência e ferramentas próprias.">
+        <Link href="/agentes/parametros" className="rounded-xl bg-brand-500 px-3.5 py-2 text-sm font-semibold text-white hover:bg-brand-600">Parâmetros da IA por unidade</Link>
+      </PageHeader>
       {!openai.secrets.apiKey && !process.env.OPENAI_API_KEY && (
         <Alert title="IA ainda não configurada">Cadastre a chave da API da OpenAI em <Link href="/integracoes" className="underline">Integrações</Link>. Sem ela, nenhuma resposta automática é enviada: as conversas vão direto para a equipe.</Alert>
       )}

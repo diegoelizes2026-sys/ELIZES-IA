@@ -7,6 +7,7 @@ import type { Agent, KnowledgeItem } from "@prisma/client";
 import { prisma } from "../db";
 import { getIntegration, logIntegration, type OpenAIConfig, type OpenAISecrets } from "../integrations";
 import { executeTool, toolsFor, type ToolContext, type AgentToolDefinition } from "./tools";
+import { unitParamsPrompt } from "./unit-params";
 import { sendWhatsApp } from "../whatsapp";
 import { handoffToHuman } from "../conversations";
 import { formatDateBR, todayStr, weekdayNamePt, zonedParts, minToHHMM, hhmmToMin, DEFAULT_TZ } from "../time";
@@ -27,7 +28,7 @@ export const FIXED_RULES = `REGRAS FIXAS DA PLATAFORMA (valem acima de qualquer 
 9. Responda em português do Brasil, em mensagens curtas próprias de WhatsApp, uma pergunta por vez.
 10. Datas para ferramentas no formato AAAA-MM-DD, calculadas a partir da data atual informada no contexto.`;
 
-export function buildAgentPrompt(agent: Agent & { knowledge: KnowledgeItem[] }) {
+export function buildAgentPrompt(agent: Agent & { knowledge: KnowledgeItem[] }, unitParams = "") {
   const parts = [
     `Você é "${agent.name}", agente de IA da Seu Elizes atendendo clientes pelo WhatsApp.`,
     agent.description ? `Descrição: ${agent.description}` : "",
@@ -50,9 +51,10 @@ export function buildAgentPrompt(agent: Agent & { knowledge: KnowledgeItem[] }) 
       : "QUANDO NÃO SOUBER: não chute nem invente. Faça uma pergunta curta para esclarecer; se a resposta não estiver nas fontes oficiais ou a ferramenta falhar, transfira para um atendente humano.",
     agent.handoffRules ? `Quando transferir para um humano (além das regras fixas):\n${agent.handoffRules}` : "",
     FIXED_RULES,
+    unitParams,
     agent.knowledge.length
       ? `BASE DE CONHECIMENTO (informações oficiais fornecidas pela gestão — use somente o que está aqui):\n${agent.knowledge.map((k) => `### ${k.title}\n${k.content}`).join("\n\n")}`
-      : "Base de conhecimento: vazia. Não responda perguntas sobre políticas, endereço ou condições que não venham das ferramentas.",
+      : unitParams ? "" : "Base de conhecimento: vazia. Não responda perguntas sobre políticas, endereço ou condições que não venham das ferramentas.",
   ];
   return parts.filter(Boolean).join("\n\n");
 }
@@ -93,6 +95,12 @@ async function contextBlock(ctx: ToolContext) {
       ? `Ofertas autorizadas para este cliente: ${promos.map((p) => `${p.name}${p.discountPct ? ` (${p.discountPct}% de desconto)` : ""}${p.promoPriceCents != null ? ` (R$ ${(p.promoPriceCents / 100).toFixed(2)})` : ""}${p.validUntil ? ` até ${formatDateBR(p.validUntil)}` : ""}`).join("; ")}.`
       : "Nenhuma oferta autorizada para este cliente.",
   ].join("\n");
+}
+
+/** Parâmetros da IA de todas as unidades da empresa (a unidade da conversa vem primeiro). */
+async function paramsFor(organizationId: string, currentUnitId?: string | null) {
+  const units = await prisma.unit.findMany({ where: { organizationId }, select: { id: true, name: true, settings: true, appbarberCode: true } });
+  return unitParamsPrompt(units, currentUnitId);
 }
 
 type ChatHistoryMessage = { role: "user" | "assistant"; content: string };
@@ -166,7 +174,7 @@ export async function replyToConversation(conversationId: string, now = new Date
   if (!hasOutbound && agent.welcomeMessage) await send(agent.welcomeMessage, `welcome:${conversationId}`);
 
   const ctx: ToolContext = { organizationId: conv.organizationId, agentId: agent.id, conversationId, phone: conv.phone, clientId: conv.clientId, now };
-  const system = buildAgentPrompt(agent);
+  const system = buildAgentPrompt(agent, await paramsFor(conv.organizationId, conv.unitId));
   const messages: OpenAI.Responses.ResponseInputItem[] = [...history];
   const toolLog: { tool: string; ok: boolean }[] = [];
   let inTok = 0, outTok = 0;
@@ -260,7 +268,7 @@ export async function testAgent(agentId: string, userText: string, now = new Dat
     for (let i = 0; i < 5; i++) {
       const response = await openai.responses.create({
         model: agent.model?.startsWith("claude-") ? DEFAULT_MODEL : (agent.model || DEFAULT_MODEL),
-        instructions: buildAgentPrompt(agent) + "\n\n" + await contextBlock(ctx) + "\n\n[MODO TESTE NO PAINEL: não há cliente real; não crie agendamentos.]",
+        instructions: buildAgentPrompt(agent, await paramsFor(agent.organizationId, agent.unitId)) + "\n\n" + await contextBlock(ctx) + "\n\n[MODO TESTE NO PAINEL: não há cliente real; não crie agendamentos.]",
         input: messages,
         tools: tools.map((t: AgentToolDefinition) => ({ type: "function" as const, name: t.name, description: t.description, parameters: t.input_schema, strict: t.strict })),
         max_output_tokens: 2000,

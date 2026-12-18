@@ -11,6 +11,7 @@ import { sendWhatsApp, renderTemplate } from "../whatsapp";
 import { AUTOMATION_KINDS } from "../automations";
 import { enqueueJob } from "../jobs";
 import { addTagByName } from "../flows";
+import { confirmationTemplate } from "./unit-params";
 
 export type ToolContext = { organizationId: string; agentId?: string | null; conversationId: string; phone: string; clientId: string | null; now?: Date };
 export type ToolResult = { ok: boolean; data: unknown; handoff?: boolean };
@@ -192,7 +193,7 @@ export async function executeTool(name: string, rawInput: unknown, ctx: ToolCont
           startsAt, source: "IA", actor: { type: "IA" }, now, agentId: ctx.agentId ?? null,
         });
         // Mensagem oficial de confirmação — enviada somente após o sucesso no sistema.
-        const body = renderTemplate(AUTOMATION_KINDS.CONFIRMACAO_AGENDAMENTO.defaultBody, {
+        const body = renderTemplate(confirmationTemplate(unit.settings) ?? AUTOMATION_KINDS.CONFIRMACAO_AGENDAMENTO.defaultBody, {
           nome: appt.client.name.split(" ")[0], data: `${formatDateBR(appt.startsAt, unit.timezone)} (${weekdayNamePt(zonedParts(appt.startsAt, unit.timezone).dateStr)})`,
           horario: formatTimeBR(appt.startsAt, unit.timezone), profissional: appt.professional.name, unidade: unit.name, servico: appt.service.name,
         });
