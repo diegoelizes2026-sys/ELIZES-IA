@@ -10,6 +10,7 @@ import { PageHeader, Card, Badge, Input, Select, Field, Alert, Table, Td, type B
 import { ActionForm } from "@/components/action-form";
 import { saveWhatsAppAction, saveOpenAIAction, testOpenAIAction, saveAppBarberAction, testAppBarberAction, syncAppBarberAction } from "./actions";
 
+const ST_LABEL: Record<string, string> = { OK: "Conectado", ERRO: "Com erro", NAO_CONFIGURADA: "Não configurado" };
 const ST: Record<string, BadgeColor> = { OK: "green", ERRO: "red", NAO_CONFIGURADA: "yellow" };
 const saved = (v?: string) => (v ? `Salvo: ${maskSecret(v)} — deixe vazio para manter` : "Não configurado");
 
@@ -22,7 +23,7 @@ export default async function IntegracoesPage() {
     getIntegration<AppBarberConfig, AppBarberSecrets>(org, "APPBARBER"),
     prisma.integrationLog.findMany({ where: { organizationId: org, provider: { in: ["APPBARBER", "OPENAI"] } }, orderBy: { createdAt: "desc" }, take: 30 }),
   ]);
-  const status = (r: typeof wa.row) => <Badge color={ST[r?.status ?? "NAO_CONFIGURADA"] ?? "gray"}>{r?.status ?? "NAO_CONFIGURADA"}</Badge>;
+  const status = (r: typeof wa.row) => <Badge color={ST[r?.status ?? "NAO_CONFIGURADA"] ?? "gray"}>{ST_LABEL[r?.status ?? "NAO_CONFIGURADA"] ?? r?.status}</Badge>;
 
   return (
     <div className="space-y-6">

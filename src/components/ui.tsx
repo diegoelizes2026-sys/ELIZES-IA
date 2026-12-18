@@ -34,9 +34,9 @@ export function PageHeader({ title, subtitle, children }: { title: string; subti
 export function Stat({ label, value, hint, accent, icon }: { label: string; value: ReactNode; hint?: ReactNode; accent?: boolean; icon?: ReactNode }) {
   return (
     <div className={clsx("rounded-2xl border p-4", accent ? "border-brand-500/40 bg-gradient-to-br from-brand-500/15 to-ink-850" : "border-ink-700 bg-ink-850")}>
-      <div className="flex items-center justify-between text-xs font-medium uppercase tracking-wide text-ink-400">
-        <span>{label}</span>
-        {icon && <span className="text-brand-400">{icon}</span>}
+      <div className="flex items-start justify-between gap-2 text-[13px] font-medium leading-tight text-ink-300">
+        <span className="min-w-0">{label}</span>
+        {icon && <span className="shrink-0 text-brand-400">{icon}</span>}
       </div>
       <div className="mt-2 text-2xl font-bold text-white tabular-nums">{value}</div>
       {hint && <div className="mt-1 text-xs text-ink-400">{hint}</div>}
@@ -121,3 +121,16 @@ export function Alert({ color = "orange", children, title }: { color?: "orange" 
 
 export const brl = (cents: number) => (cents / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 export const pct = (v: number | null) => (v == null ? "—" : `${(v * 100).toFixed(1).replace(".", ",")}%`);
+
+const STATUS_TEXT: Record<string, string> = {
+  NAO_CONFIGURADA: "Não configurado", OK: "Conectado", ERRO: "Com erro", CONECTADO: "Conectado", DESCONECTADO: "Desconectado", PENDENTE: "Pendente",
+  PENDENTE_REGISTRO: "Falta registrar", DESATIVADO: "Desativado", APPROVED: "Aprovado", REJECTED: "Rejeitado", PENDING: "Em análise",
+  RETORNOU: "Retornou", FALHOU: "Falhou", ENVIADA: "Enviada", ENVIADO: "Enviado", ok: "OK", erro: "Erro",
+};
+/** Texto amigável para códigos de status (ex.: NAO_CONFIGURADA → Não configurado). */
+export function statusText(s: string | null | undefined) {
+  if (!s) return "";
+  if (STATUS_TEXT[s]) return STATUS_TEXT[s];
+  const t = s.replace(/_/g, " ").toLowerCase();
+  return t.charAt(0).toUpperCase() + t.slice(1);
+}

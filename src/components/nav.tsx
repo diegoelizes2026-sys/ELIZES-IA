@@ -8,28 +8,32 @@ import {
   MessageCircle, Wallet, FileBarChart, Plug, ShieldCheck, ScrollText, Menu, X, LogOut, KeyRound, Bot, Smartphone, UserCog, Link2,
 } from "lucide-react";
 
-export type NavItem = { href: string; label: string; icon: string; badge?: number };
+export type NavItem = { href: string; label: string; icon: string; badge?: number; group?: string };
 const ICONS = { LayoutDashboard, CalendarDays, Users, Scissors, UserRound, Building2, HeartHandshake, Megaphone, Workflow, MessageCircle, Wallet, FileBarChart, Plug, ShieldCheck, ScrollText, KeyRound, Bot, Smartphone, UserCog, Link2 };
 
 export function Shell({ items, user, logout, children }: { items: NavItem[]; user: { name: string; role: string }; logout: () => Promise<void>; children: React.ReactNode }) {
   const [open, setOpen] = useState(false);
   const path = usePathname();
   const nav = (
-    <nav className="flex flex-1 flex-col gap-0.5 overflow-y-auto px-3 py-4 scroll-thin">
-      {items.map((it) => {
+    <nav className="flex flex-1 flex-col gap-0.5 overflow-y-auto px-3 py-3 scroll-thin">
+      {items.map((it, idx) => {
         const Icon = ICONS[it.icon as keyof typeof ICONS] ?? LayoutDashboard;
         // O item com o caminho mais específico vence (ex.: /whatsapp/conectar x /whatsapp).
         const match = (h: string) => (h === "/" ? path === "/" : path === h || path.startsWith(`${h}/`));
         const best = items.filter((x) => match(x.href)).sort((a, b) => b.href.length - a.href.length)[0];
         const active = best?.href === it.href;
+        const heading = it.group && it.group !== items[idx - 1]?.group ? it.group : null;
         return (
-          <Link key={it.href} href={it.href} onClick={() => setOpen(false)}
-            className={clsx("flex items-center gap-3 rounded-xl px-3 py-2 text-sm transition",
+          <div key={it.href}>
+          {heading && <div className={clsx("px-3 pb-1 text-[10px] font-semibold uppercase tracking-[0.14em] text-ink-500", idx > 0 && "mt-3")}>{heading}</div>}
+          <Link href={it.href} onClick={() => setOpen(false)}
+            className={clsx("flex items-center gap-3 rounded-xl px-3 py-1.5 text-sm transition",
               active ? "bg-brand-500/15 text-brand-300" : "text-ink-300 hover:bg-ink-800 hover:text-white")}>
             <Icon size={18} className={active ? "text-brand-400" : "text-ink-400"} />
             <span className="flex-1">{it.label}</span>
             {!!it.badge && <span className="rounded-full bg-brand-500 px-1.5 text-[11px] font-bold text-black">{it.badge}</span>}
           </Link>
+          </div>
         );
       })}
     </nav>

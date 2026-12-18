@@ -6,7 +6,7 @@ import { visibleUnits, shortUnit } from "@/lib/scope";
 import { listTemplates, clickToChatLink, type WaTemplate } from "@/lib/whatsapp";
 import { getIntegration, type WhatsAppSecrets } from "@/lib/integrations";
 import { formatDateTimeBR } from "@/lib/time";
-import { PageHeader, Card, Badge, Input, Select, Field, Alert, Table, Td, type BadgeColor } from "@/components/ui";
+import { PageHeader, Card, Badge, Input, Select, Field, Alert, Table, Td, type BadgeColor, statusText } from "@/components/ui";
 import { ActionForm } from "@/components/action-form";
 import { saveNumberAction, checkNumberAction, toggleNumberAction } from "./actions";
 
@@ -58,7 +58,7 @@ export default async function WhatsAppPage({ searchParams }: { searchParams: Pro
 
       <div className="grid gap-4 lg:grid-cols-2">
         {numbers.map((n) => (
-          <Card key={n.id} title={n.label} subtitle={`${n.unit ? shortUnit(n.unit.name) : "Número geral da empresa"} · ${n._count.conversations} conversas`} action={<Badge color={STATUS_COLOR[n.status] ?? "gray"}>{n.status}</Badge>}>
+          <Card key={n.id} title={n.label} subtitle={`${n.unit ? shortUnit(n.unit.name) : "Número geral da empresa"} · ${n._count.conversations} conversas`} action={<Badge color={STATUS_COLOR[n.status] ?? "gray"}>{statusText(n.status)}</Badge>}>
             <div className="flex gap-4">
               <dl className="grid flex-1 grid-cols-2 gap-x-3 gap-y-1 text-xs">
                 <dt className="text-ink-400">Número</dt><dd className="text-white">{n.displayNumber ?? "— (verifique)"}</dd>
@@ -97,7 +97,7 @@ export default async function WhatsAppPage({ searchParams }: { searchParams: Pro
               {templates!.map((t) => (
                 <tr key={`${t.name}-${t.language}`}>
                   <Td className="font-mono text-white">{t.name}</Td><Td>{t.category}</Td><Td>{t.language}</Td>
-                  <Td><Badge color={t.status === "APPROVED" ? "green" : t.status === "REJECTED" ? "red" : "yellow"}>{t.status}</Badge></Td>
+                  <Td><Badge color={t.status === "APPROVED" ? "green" : t.status === "REJECTED" ? "red" : "yellow"}>{statusText(t.status)}</Badge></Td>
                   <Td className="max-w-md text-xs">{t.body}</Td>
                 </tr>
               ))}

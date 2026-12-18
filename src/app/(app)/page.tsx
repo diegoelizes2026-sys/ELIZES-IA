@@ -1,10 +1,10 @@
 import Link from "next/link";
-import { Users, UserCheck, UserX, RotateCcw, CalendarCheck, CalendarClock, CalendarX, Wallet, Sparkles, Bot, MessageSquare, Percent, Inbox, Send, Smartphone, Target } from "lucide-react";
+import { Users, UserCheck, UserX, RotateCcw, CalendarCheck, CalendarClock, CalendarX, Wallet, Sparkles, Bot, MessageSquare, Percent, Inbox, Send, Smartphone, Target, Check } from "lucide-react";
 import { requireUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { messagingKpis, messagesSeries, dashboardKpis, periodFromParams, revenueByUnit, appointmentsPerDay, byProfessional, monthlyRevenue, campaignPerformance } from "@/lib/metrics";
 import { effectiveUnitIds, visibleUnits, shortUnit } from "@/lib/scope";
-import { Card, PageHeader, Stat, brl, pct, Alert } from "@/components/ui";
+import { Card, PageHeader, Stat, brl, pct } from "@/components/ui";
 import { Filters } from "@/components/filters";
 import { ActiveInactiveChart, RevenueByUnitChart, AppointmentsPerDayChart, CampaignChart, ProfessionalChart, MonthlyRevenueChart, MessagesChart } from "@/components/charts";
 import { INACTIVE_AFTER_DAYS } from "@/lib/crm";
@@ -37,18 +37,10 @@ export default async function Dashboard({ searchParams }: { searchParams: SP }) 
         />
       </PageHeader>
 
-      {setup && setup.pending.length > 0 && (
-        <div className="mb-6">
-          <Alert title="Configuração pendente para operar de verdade">
-            <ul className="mt-1 list-disc space-y-0.5 pl-5">
-              {setup.pending.map((p) => <li key={p.text}>{p.href ? <Link className="underline underline-offset-2" href={p.href}>{p.text}</Link> : p.text}</li>)}
-            </ul>
-          </Alert>
-        </div>
-      )}
+      {setup && setup.steps.some((s) => !s.done) && <SetupSteps steps={setup.steps} />}
 
       <h2 className="mb-2 text-xs font-semibold uppercase tracking-wide text-ink-400">Atendimento e IA</h2>
-      <div className="mb-6 grid grid-cols-2 gap-3 md:grid-cols-4 xl:grid-cols-8">
+      <div className="mb-6 grid grid-cols-2 gap-3 md:grid-cols-4">
         <Stat label="Recebidas" value={m.received} icon={<Inbox size={16} />} hint="mensagens no período" />
         <Stat label="Enviadas" value={m.sent} icon={<Send size={16} />} hint={m.failed ? `${m.failed} falharam` : "com sucesso"} />
         <Stat label="Clientes atendidos" value={m.clientsServed} icon={<Users size={16} />} hint="conversas com mensagem" />
@@ -97,27 +89,53 @@ export default async function Dashboard({ searchParams }: { searchParams: SP }) 
   );
 }
 
-async function setupChecklist(organizationId: string) {
+type Step = { title: string; hint: string; href: string; cta: string; done: boolean };
+
+/** Passo a passo da configuração, na ordem em que deve ser feita. Cada item reflete o estado real. */
+async function setupChecklist(organizationId: string): Promise<{ steps: Step[] }> {
   const [units, integrations, numbers, agents] = await Promise.all([
     prisma.unit.findMany({ where: { organizationId }, include: { _count: { select: { services: { where: { active: true } }, professionals: { where: { active: true } } } }, professionals: { where: { active: true }, include: { _count: { select: { schedules: true } } } } } }),
     prisma.integration.findMany({ where: { organizationId } }),
     prisma.whatsAppNumber.count({ where: { organizationId, status: "CONECTADO" } }),
     prisma.agent.count({ where: { organizationId, active: true } }),
   ]);
-  const pending: { text: string; href?: string }[] = [];
-  const pilot = units.find((u) => u.isPilot);
-  for (const u of units.filter((x) => x.isPilot)) {
-    if (!u._count.services) pending.push({ text: `${shortUnit(u.name)}: cadastre os serviços e preços reais`, href: "/servicos" });
-    const noSched = u.professionals.filter((p) => !p._count.schedules).map((p) => p.name);
-    if (noSched.length) pending.push({ text: `${shortUnit(u.name)}: defina jornada, folgas e almoço de ${noSched.join(", ")}`, href: "/profissionais" });
-  }
-  const wa = integrations.find((i) => i.provider === "WHATSAPP");
-  if (wa?.status !== "OK") pending.push({ text: "Configurar o app da Meta (token, App Secret, token do webhook)", href: "/integracoes" });
-  if (!numbers) pending.push({ text: "Conectar ao menos um número do WhatsApp oficial", href: "/whatsapp" });
-  const cl = integrations.find((i) => i.provider === "CLAUDE");
-  if (!cl?.secretsEnc && !process.env.ANTHROPIC_API_KEY) pending.push({ text: "Informar a chave da API do Claude para os agentes de IA", href: "/integracoes" });
-  pending.push(...(integrations.find((i) => i.provider === "APPBARBER")?.status === "OK" ? [] : [{ text: "AppBarber: obter documentação oficial da API e credenciais (integração preparada, operações pendentes)", href: "/integracoes" }]));
-  if (!agents) pending.push({ text: "Revisar e ativar um agente de IA", href: "/agentes" });
-  if (pilot && !pilot.enabled) pending.push({ text: `Habilitar a unidade piloto (${shortUnit(pilot.name)}) para IA e automações após a configuração`, href: "/unidades" });
-  return { pending };
+  const pilot = units.find((u) => u.isPilot) ?? units[0];
+  const pn = pilot ? shortUnit(pilot.name) : "unidade piloto";
+  const st = (p: string) => integrations.find((i) => i.provider === p);
+  const usesAppBarber = pilot?.agendaSource === "APPBARBER";
+  const noSched = (pilot?.professionals ?? []).filter((p) => !p._count.schedules).map((p) => p.name);
+  const steps: Step[] = [
+    { title: "Conectar o AppBarber", hint: "Chave da API + ponte com IP fixo. O teste de conexão precisa dar OK.", href: "/integracoes", cta: "Abrir Integrações", done: st("APPBARBER")?.status === "OK" },
+    { title: `Ligar a agenda do ${pn} ao AppBarber`, hint: "Em Unidades: código do estabelecimento + Agenda oficial = AppBarber.", href: "/unidades", cta: "Abrir Unidades", done: !!pilot?.appbarberCode && usesAppBarber },
+    { title: `Serviços e profissionais do ${pn}`, hint: usesAppBarber ? "Clique em Sincronizar agora (Integrações → AppBarber) para importar." : "Cadastre os serviços e preços reais.", href: usesAppBarber ? "/integracoes" : "/servicos", cta: usesAppBarber ? "Sincronizar" : "Abrir Serviços", done: !!pilot?._count.services && !!pilot?._count.professionals },
+    ...(usesAppBarber ? [] : [{ title: "Jornada dos profissionais", hint: noSched.length ? `Falta horário de: ${noSched.join(", ")}.` : "Horários, folgas e almoço.", href: "/profissionais", cta: "Abrir Profissionais", done: !noSched.length }]),
+    { title: "Chave da IA (Claude)", hint: "Sem a chave, a IA não responde ninguém.", href: "/integracoes", cta: "Abrir Integrações", done: !!st("CLAUDE")?.secretsEnc || !!process.env.ANTHROPIC_API_KEY },
+    { title: "Revisar e ativar o agente de IA", hint: "Confira o tom, as regras e ative.", href: "/agentes", cta: "Abrir Agentes", done: agents > 0 },
+    { title: "Configurar o app da Meta", hint: "App ID, App Secret, ID da configuração e token do webhook.", href: "/integracoes", cta: "Abrir Integrações", done: st("WHATSAPP")?.status === "OK" },
+    { title: "Conectar o WhatsApp oficial", hint: "Botão Conectar WhatsApp Oficial (pode manter o app no celular).", href: "/whatsapp/conectar", cta: "Conectar", done: numbers > 0 },
+    { title: `Ligar a IA no ${pn}`, hint: "Por último, quando tudo acima estiver pronto.", href: "/unidades", cta: "Abrir Unidades", done: !!pilot?.enabled },
+  ];
+  return { steps };
+}
+
+function SetupSteps({ steps }: { steps: Step[] }) {
+  const done = steps.filter((s) => s.done).length;
+  const next = steps.findIndex((s) => !s.done);
+  return (
+    <Card className="mb-6" title="Primeiros passos" subtitle={`${done} de ${steps.length} concluídos · faça na ordem, um de cada vez`}>
+      <div className="mb-4 h-2 overflow-hidden rounded-full bg-ink-800"><div className="h-full rounded-full bg-brand-500" style={{ width: `${(done / steps.length) * 100}%` }} /></div>
+      <ol className="space-y-2">
+        {steps.map((s, i) => (
+          <li key={s.title} className={`grid grid-cols-[auto_1fr] items-center gap-x-3 gap-y-2 rounded-xl border px-3 py-2.5 sm:flex ${i === next ? "border-brand-500/60 bg-brand-500/10" : "border-ink-700"}`}>
+            <span className={`grid h-7 w-7 shrink-0 place-items-center rounded-full text-xs font-bold ${s.done ? "bg-green-500/20 text-green-300" : i === next ? "bg-brand-500 text-black" : "bg-ink-800 text-ink-300"}`}>{s.done ? <Check size={14} /> : i + 1}</span>
+            <div className="min-w-0 flex-1">
+              <div className={`text-sm font-medium ${s.done ? "text-ink-400 line-through" : "text-white"}`}>{s.title}</div>
+              {!s.done && <div className="text-xs text-ink-400">{s.hint}</div>}
+            </div>
+            {!s.done && <Link href={s.href} className={`col-span-2 rounded-lg px-3 py-2 text-center text-xs font-semibold sm:col-auto sm:py-1.5 ${i === next ? "bg-brand-500 text-black hover:bg-brand-400" : "border border-ink-600 text-ink-200 hover:border-brand-500/60"}`}>{i === next ? "Fazer agora →" : s.cta}</Link>}
+          </li>
+        ))}
+      </ol>
+    </Card>
+  );
 }

@@ -7,7 +7,7 @@ import { visibleUnits, shortUnit } from "@/lib/scope";
 import { campaignResults, offerText } from "@/lib/campaigns";
 import { formatDateTimeBR } from "@/lib/time";
 import { formatPhone } from "@/lib/phone";
-import { PageHeader, Card, Badge, Stat, Table, Td, Alert, brl, pct } from "@/components/ui";
+import { PageHeader, Card, Badge, Stat, Table, Td, Alert, brl, pct, statusText } from "@/components/ui";
 import { ActionForm } from "@/components/action-form";
 import { AutoRefresh } from "@/components/auto-refresh";
 import { CampaignFields } from "../campaign-form";
@@ -78,7 +78,7 @@ export default async function CampaignPage({ params }: { params: Promise<{ id: s
             <tr key={x.id}>
               <Td><Link href={`/clientes/${x.clientId}`} className="text-white hover:text-brand-400">{x.client.name}</Link><div className="text-xs text-ink-400">{formatPhone(x.client.phone)}</div></Td>
               <Td>{x.daysInactive} dias</Td>
-              <Td><Badge color={x.status === "RETORNOU" ? "green" : x.status === "FALHOU" ? "red" : x.status === "PENDENTE" ? "gray" : "orange"}>{x.status}</Badge></Td>
+              <Td><Badge color={x.status === "RETORNOU" ? "green" : x.status === "FALHOU" ? "red" : x.status === "PENDENTE" ? "gray" : "orange"}>{statusText(x.status)}</Badge></Td>
               <Td className="max-w-sm"><p className="line-clamp-2 text-xs">{x.personalizedBody}</p></Td>
               <Td>{x.sentAt ? formatDateTimeBR(x.sentAt) : "—"}</Td>
               <Td className="max-w-48 truncate text-xs text-red-300">{x.error ?? ""}</Td>

@@ -6,7 +6,7 @@ import { visibleUnits, shortUnit } from "@/lib/scope";
 import { TRIGGERS, ACTIONS, type FlowAction } from "@/lib/flows";
 import { AUTOMATION_KINDS } from "@/lib/automations";
 import { formatDateTimeBR } from "@/lib/time";
-import { PageHeader, Card, Badge, Input, Select, Textarea, Field, Alert, Table, Td } from "@/components/ui";
+import { PageHeader, Card, Badge, Input, Select, Textarea, Field, Alert, Table, Td, statusText } from "@/components/ui";
 import { ActionForm } from "@/components/action-form";
 import { FlowBuilder } from "./flow-builder";
 import { saveFlowAction, toggleFlowAction, deleteFlowAction, saveAutomationAction, toggleAutomationAction, approvePromoAction, runNowAction } from "./actions";
@@ -81,7 +81,7 @@ export default async function AutomacoesPage({ searchParams }: { searchParams: P
                     {runs.length === 0 && <li className="text-ink-400">Nenhuma execução.</li>}
                     {runs.map((r) => (
                       <li key={r.id} className="rounded-lg bg-ink-800 p-2">
-                        <span className="text-ink-400">{formatDateTimeBR(r.createdAt)}</span> <Badge color={r.status === "ok" ? "green" : r.status === "erro" ? "red" : "yellow"}>{r.status}</Badge>
+                        <span className="text-ink-400">{formatDateTimeBR(r.createdAt)}</span> <Badge color={r.status === "ok" ? "green" : r.status === "erro" ? "red" : "yellow"}>{statusText(r.status)}</Badge>
                         <div className="mt-1 text-ink-300">{(r.log as { action: string; result: string }[]).map((l) => `${ACTIONS[l.action as keyof typeof ACTIONS] ?? l.action}: ${l.result}`).join(" · ")}</div>
                       </li>
                     ))}

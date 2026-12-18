@@ -10,7 +10,7 @@ const money = (v: number) => v.toLocaleString("pt-BR", { style: "currency", curr
 const ORANGE = "#f36b00", ORANGE_SOFT = "#ffb57a", WHITE = "#3f3f48", GRAY = "#c4c4cc";
 
 function Empty({ h }: { h: number }) {
-  return <div style={{ height: h }} className="grid place-items-center text-sm text-ink-400">Sem dados no período.</div>;
+  return <div style={{ height: Math.min(h, 120) }} className="grid place-items-center rounded-xl border border-dashed border-ink-700 text-sm text-ink-400">Sem dados no período.</div>;
 }
 
 export function ActiveInactiveChart({ active, inactive, never }: { active: number; inactive: number; never: number }) {
