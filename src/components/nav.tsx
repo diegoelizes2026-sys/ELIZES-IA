@@ -5,11 +5,11 @@ import { useState } from "react";
 import clsx from "clsx";
 import {
   LayoutDashboard, CalendarDays, Users, Scissors, UserRound, Building2, HeartHandshake, Megaphone, Workflow,
-  MessageCircle, Wallet, FileBarChart, Plug, ShieldCheck, ScrollText, Menu, X, LogOut, KeyRound, Bot, Smartphone, UserCog, Link2,
+  MessageCircle, Wallet, FileBarChart, Plug, ShieldCheck, ScrollText, Menu, X, LogOut, KeyRound, Bot, Smartphone, UserCog, Link2, Send,
 } from "lucide-react";
 
 export type NavItem = { href: string; label: string; icon: string; badge?: number; group?: string };
-const ICONS = { LayoutDashboard, CalendarDays, Users, Scissors, UserRound, Building2, HeartHandshake, Megaphone, Workflow, MessageCircle, Wallet, FileBarChart, Plug, ShieldCheck, ScrollText, KeyRound, Bot, Smartphone, UserCog, Link2 };
+const ICONS = { LayoutDashboard, CalendarDays, Users, Scissors, UserRound, Building2, HeartHandshake, Megaphone, Workflow, MessageCircle, Wallet, FileBarChart, Plug, ShieldCheck, ScrollText, KeyRound, Bot, Smartphone, UserCog, Link2, Send };
 
 export function Shell({ items, user, logout, children }: { items: NavItem[]; user: { name: string; role: string }; logout: () => Promise<void>; children: React.ReactNode }) {
   const [open, setOpen] = useState(false);

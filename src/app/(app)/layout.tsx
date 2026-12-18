@@ -20,6 +20,7 @@ const ITEMS: (NavItem & { perm: Permission })[] = [
   { group: "IA e WhatsApp", href: "/agentes", label: "Agentes de IA", icon: "Bot", perm: "agents.manage" },
   { group: "IA e WhatsApp", href: "/whatsapp/conectar", label: "Conectar WhatsApp", icon: "Link2", perm: "numbers.manage" },
   { group: "IA e WhatsApp", href: "/whatsapp", label: "Números WhatsApp", icon: "Smartphone", perm: "numbers.manage" },
+  { group: "IA e WhatsApp", href: "/whatsapp/demonstracao", label: "Demonstração (Meta)", icon: "Send", perm: "numbers.manage" },
   { group: "Configurações", href: "/integracoes", label: "Integrações", icon: "Plug", perm: "integrations.manage" },
   { group: "Configurações", href: "/usuarios", label: "Usuários", icon: "ShieldCheck", perm: "users.manage" },
   { group: "Configurações", href: "/auditoria", label: "Auditoria", icon: "ScrollText", perm: "audit.view" },

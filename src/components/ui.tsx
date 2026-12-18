@@ -125,7 +125,7 @@ export const pct = (v: number | null) => (v == null ? "—" : `${(v * 100).toFix
 const STATUS_TEXT: Record<string, string> = {
   NAO_CONFIGURADA: "Não configurado", OK: "Conectado", ERRO: "Com erro", CONECTADO: "Conectado", DESCONECTADO: "Desconectado", PENDENTE: "Pendente",
   PENDENTE_REGISTRO: "Falta registrar", DESATIVADO: "Desativado", APPROVED: "Aprovado", REJECTED: "Rejeitado", PENDING: "Em análise",
-  RETORNOU: "Retornou", FALHOU: "Falhou", ENVIADA: "Enviada", ENVIADO: "Enviado", ok: "OK", erro: "Erro",
+  RETORNOU: "Retornou", aceita: "Aceita pela Meta", pendente: "Enviando", enviada: "Enviada", entregue: "Entregue", lida: "Lida", falhou: "Falhou", FALHOU: "Falhou", ENVIADA: "Enviada", ENVIADO: "Enviado", ok: "OK", erro: "Erro",
 };
 /** Texto amigável para códigos de status (ex.: NAO_CONFIGURADA → Não configurado). */
 export function statusText(s: string | null | undefined) {

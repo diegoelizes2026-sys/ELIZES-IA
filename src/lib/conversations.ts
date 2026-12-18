@@ -3,7 +3,7 @@ import { prisma } from "./db";
 import { audit } from "./audit";
 import { normalizePhone } from "./phone";
 import { enqueueJob } from "./jobs";
-import { isOptOutMessage, sendWhatsApp, getOrCreateConversation, findClient } from "./whatsapp";
+import { isOptOutMessage, sendWhatsApp, getOrCreateConversation, findClient, applyMessageStatus } from "./whatsapp";
 import { formatTimeBR, formatDateBR } from "./time";
 import { logIntegration } from "./integrations";
 import { runFlows } from "./flows";
@@ -53,12 +53,11 @@ export async function processWebhookPayload(payload: WaPayload, now = new Date()
     for (const change of entry.changes ?? []) {
       const v = change.value ?? {};
       for (const st of v.statuses ?? []) {
-        const map: Record<string, string> = { sent: "enviada", delivered: "entregue", read: "lida", failed: "falhou" };
-        const r = await prisma.message.updateMany({
-          where: { waMessageId: st.id },
-          data: { status: map[st.status] ?? st.status, error: st.errors?.map((e) => e.message ?? e.title).join("; ") || undefined },
-        });
-        if (r.count) stats.statuses++;
+        const error = st.errors?.map((e) => e.message ?? e.title).join("; ") || null;
+        if (await applyMessageStatus(st.id, st.status, error)) { stats.statuses++; continue; }
+        // O webhook pode chegar antes de o envio gravar o wamid: guarda para conciliar depois.
+        const n = v.metadata?.phone_number_id ? await prisma.whatsAppNumber.findFirst({ where: { phoneNumberId: v.metadata.phone_number_id } }) : null;
+        if (n) await logIntegration(n.organizationId, "WHATSAPP", st.status === "failed" ? "warn" : "info", "Status de mensagem recebido pelo webhook", { waMessageId: st.id, status: st.status, error }, n.id);
       }
 
       if (change.field === "account_update" || v.event) {

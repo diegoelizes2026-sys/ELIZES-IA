@@ -23,13 +23,13 @@ async function orgApp(organizationId: string) {
   return { config, secrets, version: config.graphVersion || DEFAULT_GRAPH_VERSION };
 }
 
-async function tokenFor(n: Pick<WhatsAppNumber, "organizationId" | "tokenEnc">) {
+export async function tokenFor(n: Pick<WhatsAppNumber, "organizationId" | "tokenEnc">) {
   const own = decryptJson<{ accessToken?: string }>(n.tokenEnc)?.accessToken;
   if (own) return own;
   return (await orgApp(n.organizationId)).secrets.accessToken;
 }
 
-async function graph(organizationId: string, token: string | undefined, path: string, init: RequestInit = {}) {
+export async function graph(organizationId: string, token: string | undefined, path: string, init: RequestInit = {}) {
   if (!token) throw new WhatsAppError("Token de acesso do WhatsApp não configurado.", "NOT_CONFIGURED");
   const { version } = await orgApp(organizationId);
   const res = await fetch(`${GRAPH}/${version}/${path}`, {
@@ -235,4 +235,19 @@ export function renderTemplate(body: string, vars: Record<string, string | undef
 export function clickToChatLink(displayNumber: string, text?: string) {
   const digits = displayNumber.replace(/\D/g, "");
   return `https://wa.me/${digits}${text ? `?text=${encodeURIComponent(text)}` : ""}`;
+}
+
+/** Ordem do ciclo de vida: um status mais antigo que chega atrasado não rebaixa a mensagem. "falhou" sempre vale. */
+const STATUS_RANK: Record<string, number> = { registrada: 0, pendente: 0, aceita: 1, enviada: 2, entregue: 3, lida: 4 };
+export const WEBHOOK_STATUS: Record<string, string> = { sent: "enviada", delivered: "entregue", read: "lida", failed: "falhou" };
+
+/** Aplica um status vindo do webhook da Meta à mensagem com esse wamid. Retorna false se a mensagem não existe. */
+export async function applyMessageStatus(waMessageId: string, metaStatus: string, error?: string | null) {
+  const msg = await prisma.message.findUnique({ where: { waMessageId } });
+  if (!msg) return false;
+  const next = WEBHOOK_STATUS[metaStatus] ?? metaStatus;
+  if (next !== "falhou" && msg.status !== "falhou" && (STATUS_RANK[next] ?? 0) <= (STATUS_RANK[msg.status] ?? 0)) return true;
+  if (next !== "falhou" && msg.status === "falhou") return true;
+  await prisma.message.update({ where: { id: msg.id }, data: { status: next, ...(error ? { error } : {}) } });
+  return true;
 }
