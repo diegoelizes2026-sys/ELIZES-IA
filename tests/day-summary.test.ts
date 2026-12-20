@@ -33,7 +33,7 @@ async function setup() {
   routes["/v1/reports/financial"] = ok([{ month: "Dezembro/2026", balance: 280, inflows: { total: "1.250,90", total_net: "1200,00" }, outflows: { total: 20 } }]);
   routes["/v1/invoice"] = ok([{ invoice_code: 1, invoice_value: 40, error: 0 }, { invoice_code: 2, invoice_value: 65.5, error: 0 }]);
   routes["/v1/appointments/history"] = (c) => ok(c.query.get("status_type") === "2"
-    ? [{ appointment_code: 1, employee_name: "Matheus" }, { appointment_code: 2, employee_name: "William" }]
+    ? [{ appointment_code: 1, employee_name: "Matheus", service_value: "45,00" }, { appointment_code: 2, employee_name: "William", service_value: 30 }]
     : [{ appointment_code: 3, employee_name: "Matheus" }, { appointment_code: 4, employee_name: "Davi" }])();
   routes["/v1/products"] = ok([{ item_code: 1, item_description: "Pomada" }, { item_code: 2, item_description: "Óleo" }]);
   return f;
@@ -55,7 +55,14 @@ describe("Hoje no AppBarber", () => {
     expect(s.cash).toEqual({ ok: true, value: { registers: 1, open: 1, balanceCents: 35000, initialCents: 5000 } });
     expect(s.billed).toEqual({ ok: true, value: { grossCents: 125090, netCents: 120000, outflowCents: 2000 } });
     expect(s.openInvoices).toEqual({ ok: true, value: { count: 2, totalCents: 10550 } });
-    expect(s.professionals).toEqual({ ok: true, value: { names: ["Davi", "Matheus", "William"], scheduled: 2, done: 2 } });
+    expect(s.professionals).toEqual({ ok: true, value: {
+      names: ["Davi", "Matheus", "William"], scheduled: 2, done: 2, doneValueCents: 7500,
+      perProfessional: [
+        { name: "Matheus", done: 1, scheduled: 1, valueCents: 4500 },
+        { name: "Davi", done: 0, scheduled: 1, valueCents: 0 },
+        { name: "William", done: 1, scheduled: 0, valueCents: 3000 },
+      ],
+    } });
     expect(s.products).toEqual({ ok: true, value: { count: 2 } });
     // Só GETs documentados, todos com o código do estabelecimento; comandas com período ISO do dia.
     expect(calls.every((c) => c.query.get("establishment_code") === "90")).toBe(true);

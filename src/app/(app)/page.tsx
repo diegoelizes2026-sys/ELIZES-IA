@@ -6,7 +6,7 @@ import { messagingKpis, messagesSeries, dashboardKpis, periodFromParams, revenue
 import { effectiveUnitIds, visibleUnits, shortUnit } from "@/lib/scope";
 import { Card, PageHeader, Stat, brl, pct } from "@/components/ui";
 import { Filters } from "@/components/filters";
-import { ActiveInactiveChart, RevenueByUnitChart, AppointmentsPerDayChart, CampaignChart, ProfessionalChart, MonthlyRevenueChart, MessagesChart } from "@/components/charts";
+import { TodayProfessionalsChart, TodayProfessionalValueChart, TodayMoneyChart, ActiveInactiveChart, RevenueByUnitChart, AppointmentsPerDayChart, CampaignChart, ProfessionalChart, MonthlyRevenueChart, MessagesChart } from "@/components/charts";
 import { INACTIVE_AFTER_DAYS } from "@/lib/crm";
 import { formatDateBR, todayStr } from "@/lib/time";
 import { latestDaySummaries } from "@/lib/day-summary";
@@ -150,46 +150,104 @@ function SetupSteps({ steps }: { steps: Step[] }) {
 
 const hhmm = (iso: string) => new Intl.DateTimeFormat("pt-BR", { timeZone: "America/Fortaleza", hour: "2-digit", minute: "2-digit" }).format(new Date(iso));
 
-function Val({ m, children }: { m: DaySnapshot[keyof Pick<DaySnapshot, "cash" | "billed" | "openInvoices" | "professionals" | "products">] | undefined; children: (v: never) => React.ReactNode }) {
-  if (!m) return <span className="text-ink-500">—</span>;
-  if (!m.ok) return <div className="max-w-[260px] text-[11px] leading-snug text-red-400" title={m.error}>{m.error.length > 110 ? `${m.error.slice(0, 110)}…` : m.error}</div>;
-  return <>{children(m.value as never)}</>;
+type M<T> = { ok: true; value: T } | { ok: false; error: string } | undefined;
+const blocked = (e: string) => /\b403\b/.test(e);
+
+/** Indicador grande com explicação curta. Valor indisponível nunca vira zero. */
+function Tile<T>({ title, explain, m, value, sub }: { title: string; explain: string; m: M<T>; value: (v: T) => React.ReactNode; sub?: (v: T) => React.ReactNode }) {
+  return (
+    <div className="rounded-xl border border-ink-700 bg-ink-900/40 p-3">
+      <div className="text-xs font-medium text-ink-300">{title}</div>
+      <div className="mt-1 min-h-[2rem]">
+        {!m ? <span className="text-2xl font-semibold text-ink-500">—</span>
+          : m.ok ? <><div className="text-2xl font-semibold text-white">{value(m.value)}</div>{sub && <div className="text-[11px] text-ink-400">{sub(m.value)}</div>}</>
+          : blocked(m.error) ? <div className="text-sm font-medium text-amber-500" title={m.error}>Aguardando liberação do AppBarber</div>
+          : <div className="text-[11px] leading-snug text-red-400" title={m.error}>{m.error.length > 90 ? `${m.error.slice(0, 90)}…` : m.error}</div>}
+      </div>
+      <div className="mt-1.5 text-[11px] leading-snug text-ink-500">{explain}</div>
+    </div>
+  );
 }
 
 /** Números do dia por unidade, direto da API do AppBarber (sob demanda: cada chamada é cobrada). */
 function TodayByUnit({ units, summaries, unidade }: { units: { id: string; name: string }[]; summaries: Map<string, DaySnapshot>; unidade: string }) {
   const last = [...summaries.values()].map((s) => s.fetchedAt).sort().pop();
-  const rows: { label: string; key: "cash" | "billed" | "openInvoices" | "professionals" | "products"; render: (v: never) => React.ReactNode }[] = [
-    { label: "Caixa do dia (saldo)", key: "cash", render: (v: { registers: number; open: number; balanceCents: number; initialCents: number }) => v.registers
-      ? <><div className="font-semibold text-white">{brl(v.balanceCents)}</div><div className="text-[11px] text-ink-500">{v.open ? `${v.open} aberto` : "fechado"} · abertura {brl(v.initialCents)}</div></>
-      : <span className="text-ink-400">caixa não aberto</span> },
-    { label: "Faturado hoje", key: "billed", render: (v: { grossCents: number; netCents: number | null }) => <><div className="font-semibold text-brand-300">{brl(v.grossCents)}</div>{v.netCents !== null && v.netCents !== v.grossCents && <div className="text-[11px] text-ink-500">líquido {brl(v.netCents)}</div>}</> },
-    { label: "Comandas abertas", key: "openInvoices", render: (v: { count: number; totalCents: number }) => <><div className="font-semibold text-white">{v.count}</div>{v.count > 0 && <div className="text-[11px] text-ink-500">{brl(v.totalCents)} em aberto</div>}</> },
-    { label: "Profissionais com atendimento hoje", key: "professionals", render: (v: { names: string[]; scheduled: number; done: number }) => <><div className="font-semibold text-white">{v.names.length}</div><div className="text-[11px] text-ink-500" title={v.names.join(", ")}>{v.done} realizados · {v.scheduled} agendados</div></> },
-    { label: "Produtos cadastrados", key: "products", render: (v: { count: number }) => <div className="font-semibold text-white">{v.count}</div> },
-  ];
+  const anyBlocked = [...summaries.values()].some((s) => [s.cash, s.billed, s.openInvoices, s.products].some((m) => !m.ok && blocked(m.error)));
+  const reais = (c: number | null | undefined) => (c === null || c === undefined ? null : c / 100);
+  const moneyData = units.map((u) => {
+    const s = summaries.get(u.id);
+    return {
+      unit: u.name,
+      caixa: s?.cash.ok && s.cash.value.registers ? reais(s.cash.value.balanceCents) : null,
+      faturado: s?.billed.ok ? reais(s.billed.value.grossCents) : null,
+      servicos: s?.professionals.ok ? reais(s.professionals.value.doneValueCents) : null,
+      abertas: s?.openInvoices.ok ? reais(s.openInvoices.value.totalCents) : null,
+    };
+  });
   return (
     <Card className="mb-6" title={`Hoje no AppBarber · ${todayStr().split("-").reverse().join("/")}`}
-      subtitle={last ? `Dados reais da API do AppBarber, atualizados às ${hhmm(last)}. Cada atualização consulta a API (cobrada), por isso é manual.` : "Ainda não atualizado hoje. Clique em Atualizar para buscar os números reais na API do AppBarber."}
+      subtitle={last ? `Dados reais da API do AppBarber, atualizados às ${hhmm(last)}. A atualização é manual porque cada consulta à API é cobrada.` : "Ainda não atualizado hoje. Clique em Atualizar agora para buscar os números reais no AppBarber."}
       action={<ActionForm action={refreshDaySummaryAction} submitLabel="Atualizar agora" variant="secondary" inline><input type="hidden" name="unidade" value={unidade} /></ActionForm>}>
-      <div className="overflow-x-auto">
-        <table className="w-full min-w-[520px] text-sm">
-          <thead><tr className="text-left text-xs text-ink-400"><th className="py-2 pr-3 font-medium"></th>{units.map((u) => <th key={u.id} className="py-2 pr-3 font-medium text-ink-200">{u.name}</th>)}</tr></thead>
-          <tbody className="divide-y divide-ink-800">
-            {rows.map((r) => (
-              <tr key={r.key}>
-                <td className="py-2.5 pr-3 text-xs text-ink-400">{r.label}</td>
-                {units.map((u) => <td key={u.id} className="py-2.5 pr-3 align-top"><Val m={summaries.get(u.id)?.[r.key]}>{r.render}</Val></td>)}
-              </tr>
-            ))}
-            <tr>
-              <td className="py-2.5 pr-3 text-xs text-ink-400">Quantidade em estoque</td>
-              {units.map((u) => <td key={u.id} className="py-2.5 pr-3 text-xs text-ink-500">não disponível na API do AppBarber</td>)}
-            </tr>
-          </tbody>
-        </table>
+      {anyBlocked && (
+        <div className="mb-4 rounded-xl border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-700">
+          Caixa, faturado, comandas e produtos estão <b>aguardando o AppBarber liberar</b> esses acessos para a chave da API (pedido feito ao suporte). Assim que liberarem, é só clicar em Atualizar agora; nada precisa ser alterado aqui.
+        </div>
+      )}
+      {units.map((u) => {
+        const s = summaries.get(u.id);
+        const pros = s?.professionals.ok ? s.professionals.value.perProfessional ?? [] : [];
+        return (
+          <div key={u.id} className="mb-6 last:mb-0">
+            {units.length > 1 && <h3 className="mb-2 text-sm font-semibold text-white">{u.name}</h3>}
+            <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
+              <Tile title="Caixa do dia" explain="Saldo do caixa no AppBarber agora (abertura + entradas − saídas)." m={s?.cash}
+                value={(v) => (v.registers ? brl(v.balanceCents) : "Fechado")} sub={(v) => (v.registers ? `${v.open ? "caixa aberto" : "caixa fechado"} · abertura ${brl(v.initialCents)}` : "nenhum caixa aberto hoje")} />
+              <Tile title="Faturado hoje" explain="Total de entradas lançadas hoje no financeiro do AppBarber." m={s?.billed}
+                value={(v) => brl(v.grossCents)} sub={(v) => (v.netCents !== null && v.netCents !== v.grossCents ? `líquido ${brl(v.netCents)}` : "valor bruto")} />
+              <Tile title="Serviços realizados" explain="Soma dos serviços marcados como realizados hoje na agenda (não é o caixa)." m={s?.professionals}
+                value={(v) => (v.doneValueCents === undefined ? "—" : brl(v.doneValueCents))} sub={(v) => `${v.done} atendimentos realizados`} />
+              <Tile title="Comandas abertas" explain="Comandas de hoje ainda não fechadas no AppBarber." m={s?.openInvoices}
+                value={(v) => v.count} sub={(v) => (v.count ? `${brl(v.totalCents)} em aberto` : "nenhuma em aberto")} />
+              <Tile title="Profissionais trabalhando" explain="Quem tem atendimento realizado ou agendado hoje." m={s?.professionals}
+                value={(v) => v.names.length} sub={(v) => `${v.done} realizados · ${v.scheduled} ainda agendados`} />
+              <Tile title="Produtos" explain="Produtos cadastrados. A API do AppBarber não informa a quantidade em estoque." m={s?.products}
+                value={(v) => v.count} sub={() => "estoque: não disponível na API"} />
+            </div>
+            {pros.length > 0 && (
+              <div className="mt-4 grid gap-4 lg:grid-cols-2">
+                <div>
+                  <div className="mb-1 text-xs font-medium text-ink-300">Atendimentos por profissional hoje</div>
+                  <div className="mb-2 text-[11px] text-ink-500">Laranja = já realizados · cinza = ainda agendados para hoje.</div>
+                  <TodayProfessionalsChart data={pros.filter((p) => p.name !== "Sem profissional").map((p) => ({ name: p.name, realizados: p.done, agendados: p.scheduled }))} />
+                </div>
+                <div>
+                  <div className="mb-1 text-xs font-medium text-ink-300">Valor dos serviços realizados por profissional</div>
+                  <div className="mb-2 text-[11px] text-ink-500">Soma do preço dos serviços realizados hoje, pela agenda do AppBarber.</div>
+                  <TodayProfessionalValueChart data={pros.filter((p) => p.name !== "Sem profissional").map((p) => ({ name: p.name, valor: p.valueCents / 100 }))} />
+                </div>
+              </div>
+            )}
+            {pros.length > 0 && (
+              <div className="mt-4 overflow-x-auto">
+                <table className="w-full min-w-[340px] text-sm">
+                  <thead><tr className="text-left text-xs text-ink-400"><th className="py-1.5 pr-3 font-medium">Profissional</th><th className="py-1.5 pr-3 font-medium">Realizados</th><th className="py-1.5 pr-3 font-medium">Agendados</th><th className="py-1.5 pr-3 font-medium">Valor</th></tr></thead>
+                  <tbody className="divide-y divide-ink-800">
+                    {pros.map((p) => (
+                      <tr key={p.name}><td className="py-1.5 pr-3 text-white">{p.name}</td><td className="py-1.5 pr-3">{p.done}</td><td className="py-1.5 pr-3">{p.scheduled}</td><td className="py-1.5 pr-3">{brl(p.valueCents)}</td></tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        );
+      })}
+      <div className="mt-6">
+        <div className="mb-1 text-xs font-medium text-ink-300">Dinheiro do dia {units.length > 1 ? "por unidade" : ""}</div>
+        <div className="mb-2 text-[11px] text-ink-500">Itens ainda não liberados pelo AppBarber ficam sem barra (não aparecem como zero).</div>
+        <TodayMoneyChart data={moneyData} />
       </div>
-      <p className="mt-3 text-[11px] text-ink-500">Fontes: caixa = /v1/establishment/cash · faturado = entradas do relatório financeiro · comandas = comandas abertas do dia · profissionais = quem tem agendamento ou atendimento hoje · a API lista produtos, mas não informa a quantidade em estoque. Unidades sem código do AppBarber (ex.: atendidas pela Lifty) não aparecem aqui.</p>
+      <p className="mt-3 text-[11px] text-ink-500">Fontes (API oficial do AppBarber): caixa = /v1/establishment/cash · faturado = relatório financeiro · comandas = /v1/invoice · profissionais e serviços realizados = histórico de agendamentos de hoje · produtos = /v1/products. Unidades sem código do AppBarber (ex.: atendidas pela Lifty) não aparecem aqui.</p>
     </Card>
   );
 }

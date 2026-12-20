@@ -131,3 +131,57 @@ export function MessagesChart({ data }: { data: { label: string; recebidas: numb
     </ResponsiveContainer>
   );
 }
+
+/** Hoje no AppBarber: atendimentos por profissional (realizados x agendados). */
+export function TodayProfessionalsChart({ data }: { data: { name: string; realizados: number; agendados: number }[] }) {
+  if (!data.length) return <Empty h={240} />;
+  return (
+    <ResponsiveContainer width="100%" height={260}>
+      <BarChart data={data}>
+        {GRID}
+        <XAxis dataKey="name" {...AXIS} interval={0} angle={data.length > 5 ? -20 : 0} textAnchor={data.length > 5 ? "end" : "middle"} height={data.length > 5 ? 50 : 30} />
+        <YAxis {...AXIS} allowDecimals={false} width={30} />
+        <Tooltip {...TIP} />
+        <Legend wrapperStyle={{ fontSize: 12 }} />
+        <Bar dataKey="realizados" name="Realizados" fill={ORANGE} radius={[6, 6, 0, 0]} />
+        <Bar dataKey="agendados" name="Ainda agendados" fill={GRAY} radius={[6, 6, 0, 0]} />
+      </BarChart>
+    </ResponsiveContainer>
+  );
+}
+
+/** Hoje no AppBarber: valor dos serviços realizados por profissional. */
+export function TodayProfessionalValueChart({ data }: { data: { name: string; valor: number }[] }) {
+  if (!data.some((d) => d.valor)) return <Empty h={240} />;
+  return (
+    <ResponsiveContainer width="100%" height={260}>
+      <BarChart data={data}>
+        {GRID}
+        <XAxis dataKey="name" {...AXIS} interval={0} angle={data.length > 5 ? -20 : 0} textAnchor={data.length > 5 ? "end" : "middle"} height={data.length > 5 ? 50 : 30} />
+        <YAxis {...AXIS} tickFormatter={money} width={70} />
+        <Tooltip {...TIP} formatter={(v) => money(Number(v))} />
+        <Bar dataKey="valor" name="Serviços realizados" fill={ORANGE} radius={[6, 6, 0, 0]} />
+      </BarChart>
+    </ResponsiveContainer>
+  );
+}
+
+/** Hoje no AppBarber: dinheiro do dia por unidade. Valor ausente (não liberado na API) fica sem barra, nunca zero. */
+export function TodayMoneyChart({ data }: { data: { unit: string; caixa: number | null; faturado: number | null; servicos: number | null; abertas: number | null }[] }) {
+  if (!data.some((d) => d.caixa !== null || d.faturado !== null || d.servicos !== null || d.abertas !== null)) return <Empty h={240} />;
+  return (
+    <ResponsiveContainer width="100%" height={260}>
+      <BarChart data={data}>
+        {GRID}
+        <XAxis dataKey="unit" {...AXIS} />
+        <YAxis {...AXIS} tickFormatter={money} width={70} />
+        <Tooltip {...TIP} formatter={(v) => money(Number(v))} />
+        <Legend wrapperStyle={{ fontSize: 12 }} />
+        <Bar dataKey="caixa" name="Caixa (saldo)" fill={WHITE} radius={[6, 6, 0, 0]} maxBarSize={70} />
+        <Bar dataKey="faturado" name="Faturado" fill={ORANGE} radius={[6, 6, 0, 0]} maxBarSize={70} />
+        <Bar dataKey="servicos" name="Serviços realizados (agenda)" fill={ORANGE_SOFT} radius={[6, 6, 0, 0]} maxBarSize={70} />
+        <Bar dataKey="abertas" name="Em comandas abertas" fill={GRAY} radius={[6, 6, 0, 0]} maxBarSize={70} />
+      </BarChart>
+    </ResponsiveContainer>
+  );
+}

@@ -200,7 +200,7 @@ export type DaySnapshot = {
   cash: Metric<{ registers: number; open: number; balanceCents: number; initialCents: number }>;
   billed: Metric<{ grossCents: number; netCents: number | null; outflowCents: number | null }>;
   openInvoices: Metric<{ count: number; totalCents: number }>;
-  professionals: Metric<{ names: string[]; scheduled: number; done: number }>;
+  professionals: Metric<{ names: string[]; scheduled: number; done: number; doneValueCents?: number; perProfessional?: { name: string; done: number; scheduled: number; valueCents: number }[] }>;
   products: Metric<{ count: number }>;
 };
 
@@ -601,8 +601,19 @@ export const appBarber = {
           call<AbHistory[]>(organizationId, "/v1/appointments/history", { query: histQ(1) }),
           call<AbHistory[]>(organizationId, "/v1/appointments/history", { query: histQ(2) }),
         ]);
-        const names = [...new Set([...(scheduled ?? []), ...(done ?? [])].map((r) => String(r.employee_name ?? "").trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b, "pt-BR"));
-        return { names, scheduled: (scheduled ?? []).length, done: (done ?? []).length };
+        const per = new Map<string, { name: string; done: number; scheduled: number; valueCents: number }>();
+        const row = (r: AbHistory) => {
+          const name = String(r.employee_name ?? "").trim() || "Sem profissional";
+          let p = per.get(name);
+          if (!p) per.set(name, (p = { name, done: 0, scheduled: 0, valueCents: 0 }));
+          return p;
+        };
+        for (const r of scheduled ?? []) row(r).scheduled++;
+        let doneValueCents = 0;
+        for (const r of done ?? []) { const p = row(r); p.done++; const v = moneyToCents(r.service_value) ?? 0; p.valueCents += v; doneValueCents += v; }
+        const perProfessional = [...per.values()].sort((a, b) => b.done + b.scheduled - (a.done + a.scheduled) || a.name.localeCompare(b.name, "pt-BR"));
+        const names = perProfessional.map((p) => p.name).filter((n) => n !== "Sem profissional").sort((a, b) => a.localeCompare(b, "pt-BR"));
+        return { names, scheduled: (scheduled ?? []).length, done: (done ?? []).length, doneValueCents, perProfessional };
       }),
       metric(async () => ({ count: ((await call<AbProduct[]>(organizationId, "/v1/products", { query: { establishment_code: code } })) ?? []).filter((p) => p.item_code != null).length })),
     ]);
