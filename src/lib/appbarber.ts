@@ -175,6 +175,39 @@ type AbHistory = {
   invoice_payment_type?: string | null;
 };
 
+/** Valor monetário do AppBarber: aceita 16522.9, "16522.90", "16.522,90" ou "R$ 10,00". */
+export function moneyToCents(v: unknown): number | null {
+  if (v === null || v === undefined || v === "") return null;
+  if (typeof v === "number") return Number.isFinite(v) ? Math.round(v * 100) : null;
+  const raw = String(v).replace(/\s|R\$/g, "");
+  const norm = raw.includes(",") ? raw.replace(/\./g, "").replace(",", ".") : raw;
+  const n = Number(norm);
+  return Number.isFinite(n) ? Math.round(n * 100) : null;
+}
+
+type AbCash = { cash_code?: number; cash_description?: string | null; cash_status?: string | null; cash_balance?: string | number | null; cash_initial_value?: string | number | null; cash_start_date?: string | null; cash_end_date?: string | null };
+type AbFinancial = { balance?: number | string | null; inflows?: { total?: string | number | null; total_net?: string | number | null } | null; outflows?: { total?: string | number | null } | null };
+type AbOpenInvoice = { invoice_code?: number | null; invoice_value?: number | string | null; error?: number };
+type AbProduct = { item_code?: number; item_description?: string | null };
+
+type Metric<T> = { ok: true; value: T } | { ok: false; error: string };
+export type DaySnapshot = {
+  kind: "daySnapshot";
+  unitId: string;
+  unitName: string;
+  date: string;
+  fetchedAt: string;
+  cash: Metric<{ registers: number; open: number; balanceCents: number; initialCents: number }>;
+  billed: Metric<{ grossCents: number; netCents: number | null; outflowCents: number | null }>;
+  openInvoices: Metric<{ count: number; totalCents: number }>;
+  professionals: Metric<{ names: string[]; scheduled: number; done: number }>;
+  products: Metric<{ count: number }>;
+};
+
+async function metric<T>(fn: () => Promise<T>): Promise<Metric<T>> {
+  try { return { ok: true, value: await fn() }; } catch (e) { return { ok: false, error: (e as Error).message.slice(0, 300) }; }
+}
+
 async function unitWithCode(unitId: string) {
   const unit = await prisma.unit.findUniqueOrThrow({ where: { id: unitId } });
   if (!unit.appbarberCode) throw new AppBarberUnavailableError("availableSlots", `Unidade ${unit.name} sem código de estabelecimento do AppBarber (Unidades → Código no AppBarber).`);
@@ -526,6 +559,54 @@ export const appBarber = {
       data: { status: "CANCELADO", cancelledAt: new Date(), cancelReason: "Cancelado no AppBarber" },
     });
     return r.count;
+  },
+
+  /**
+   * Resumo do dia de uma unidade, só com GETs documentados (cada chamada é cobrada):
+   * caixa (/v1/establishment/cash), faturado (/v1/reports/financial), comandas abertas (/v1/invoice),
+   * profissionais com atendimento (/v1/appointments/history status 1 e 2) e produtos (/v1/products).
+   * A API não devolve quantidade em estoque — isso não é inventado aqui.
+   */
+  async daySnapshot(organizationId: string, unitId: string, date?: string): Promise<DaySnapshot> {
+    const unit = await unitWithCode(unitId);
+    const code = unit.appbarberCode;
+    const day = date ?? todayStr(unit.timezone);
+    if (!isValidDateStr(day)) throw new AppBarberApiError("Data inválida.", 400, "INVALID_DATE");
+    const histQ = (status_type: number) => ({ establishment_code: code, start_date: day, end_date: day, status_type });
+
+    const [cash, billed, openInvoices, professionals, products] = await Promise.all([
+      metric(async () => {
+        const rows = (await call<AbCash[]>(organizationId, "/v1/establishment/cash", { query: { establishment_code: code, cash_date: day } })) ?? [];
+        return {
+          registers: rows.length,
+          open: rows.filter((r) => /aberto/i.test(String(r.cash_status ?? ""))).length,
+          balanceCents: rows.reduce((t, r) => t + (moneyToCents(r.cash_balance) ?? 0), 0),
+          initialCents: rows.reduce((t, r) => t + (moneyToCents(r.cash_initial_value) ?? 0), 0),
+        };
+      }),
+      metric(async () => {
+        const rows = (await call<AbFinancial[]>(organizationId, "/v1/reports/financial", { query: { establishment_code: code, start_date: day, end_date: day } })) ?? [];
+        const sum = (f: (r: AbFinancial) => unknown) => rows.some((r) => moneyToCents(f(r)) !== null) ? rows.reduce((t, r) => t + (moneyToCents(f(r)) ?? 0), 0) : null;
+        return { grossCents: sum((r) => r.inflows?.total) ?? 0, netCents: sum((r) => r.inflows?.total_net), outflowCents: sum((r) => r.outflows?.total) };
+      }),
+      metric(async () => {
+        const start = zonedToUtc(day, 0, unit.timezone);
+        const end = new Date(zonedToUtc(addDaysStr(day, 1), 0, unit.timezone).getTime() - 1000);
+        const rows = ((await call<AbOpenInvoice[]>(organizationId, "/v1/invoice", { query: { establishment_code: code, start_date: start.toISOString().replace(/\.\d{3}Z$/, "Z"), end_date: end.toISOString().replace(/\.\d{3}Z$/, "Z") } })) ?? [])
+          .filter((r) => r.invoice_code != null && !r.error);
+        return { count: rows.length, totalCents: rows.reduce((t, r) => t + (moneyToCents(r.invoice_value) ?? 0), 0) };
+      }),
+      metric(async () => {
+        const [scheduled, done] = await Promise.all([
+          call<AbHistory[]>(organizationId, "/v1/appointments/history", { query: histQ(1) }),
+          call<AbHistory[]>(organizationId, "/v1/appointments/history", { query: histQ(2) }),
+        ]);
+        const names = [...new Set([...(scheduled ?? []), ...(done ?? [])].map((r) => String(r.employee_name ?? "").trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b, "pt-BR"));
+        return { names, scheduled: (scheduled ?? []).length, done: (done ?? []).length };
+      }),
+      metric(async () => ({ count: ((await call<AbProduct[]>(organizationId, "/v1/products", { query: { establishment_code: code } })) ?? []).filter((p) => p.item_code != null).length })),
+    ]);
+    return { kind: "daySnapshot", unitId, unitName: unit.name, date: day, fetchedAt: new Date().toISOString(), cash, billed, openInvoices, professionals, products };
   },
 
   /** Sincronização das unidades com agenda no AppBarber. */
