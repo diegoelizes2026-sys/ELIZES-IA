@@ -213,6 +213,7 @@ function TodayByUnit({ units, summaries, unidade }: { units: { id: string; name:
               <Tile title="Produtos" explain="Produtos cadastrados. A API do AppBarber não informa a quantidade em estoque." m={s?.products}
                 value={(v) => v.count} sub={() => "estoque: não disponível na API"} />
             </div>
+            {s && <SupportDiag s={s} />}
             {pros.length > 0 && (
               <div className="mt-4 grid gap-4 lg:grid-cols-2">
                 <div>
@@ -249,5 +250,31 @@ function TodayByUnit({ units, summaries, unidade }: { units: { id: string; name:
       </div>
       <p className="mt-3 text-[11px] text-ink-500">Fontes (API oficial do AppBarber): caixa = /v1/establishment/cash · faturado = relatório financeiro · comandas = /v1/invoice · profissionais e serviços realizados = histórico de agendamentos de hoje · produtos = /v1/products. Unidades sem código do AppBarber (ex.: atendidas pela Lifty) não aparecem aqui.</p>
     </Card>
+  );
+}
+
+/** Dados das chamadas com erro, prontos para copiar e mandar ao suporte do AppBarber (sem a chave da API). */
+function SupportDiag({ s }: { s: DaySnapshot }) {
+  const items = ([["Caixa do dia", s.cash], ["Faturado", s.billed], ["Comandas abertas", s.openInvoices], ["Profissionais", s.professionals], ["Produtos", s.products]] as const)
+    .flatMap(([label, m]) => (m.ok ? [] : [{ label, error: m.error, diag: "diag" in m ? m.diag : undefined }]));
+  if (!items.length) return null;
+  const when = (iso: string) => new Intl.DateTimeFormat("pt-BR", { timeZone: "America/Fortaleza", dateStyle: "short", timeStyle: "medium" }).format(new Date(iso));
+  const text = [
+    `Estabelecimento: ${s.unitName}`,
+    `IP de saída na consulta: ${s.egressIp ?? "não identificado"}`,
+    "",
+    ...items.map((i) => i.diag
+      ? [`• ${i.label}: GET ${i.diag.path}`, `  Horário: ${when(i.diag.at)} (Fortaleza) · ${i.diag.at} (UTC)`, `  HTTP ${i.diag.status}`,
+          `  RayID: ${i.diag.rayId ?? "não enviado pelo AppBarber"}`, `  correlationId: ${i.diag.correlationId ?? "não enviado pelo AppBarber"}`,
+          ...(i.diag.requestId ? [`  requestId: ${i.diag.requestId}`] : []), ...(i.diag.errorCode ? [`  Código do erro: ${i.diag.errorCode}`] : []),
+          `  Resposta: ${i.diag.body ?? "(vazia)"}`].join("\n")
+      : `• ${i.label}: ${i.error} (consulta feita antes desta versão: clique em Atualizar agora para registrar os IDs)`),
+  ].join("\n");
+  return (
+    <details className="mt-3 rounded-xl border border-ink-700 px-3 py-2">
+      <summary className="cursor-pointer text-xs font-medium text-ink-300">Dados para o suporte do AppBarber ({items.length} {items.length === 1 ? "chamada" : "chamadas"} com erro)</summary>
+      <p className="mt-2 text-[11px] text-ink-500">Selecione e copie o texto abaixo para enviar ao suporte. A chave da API não aparece aqui.</p>
+      <pre className="mt-2 max-h-80 overflow-auto whitespace-pre-wrap rounded-lg bg-ink-900/60 p-3 text-[11px] leading-relaxed text-ink-200">{text}</pre>
+    </details>
   );
 }

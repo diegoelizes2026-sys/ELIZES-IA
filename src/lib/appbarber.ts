@@ -27,7 +27,11 @@ export class AppBarberUnavailableError extends Error {
   }
 }
 
+/** Dados de uma chamada com erro, para enviar ao suporte do AppBarber (sem a chave da API). */
+export type AppBarberDiag = { path: string; at: string; status: number; rayId?: string; correlationId?: string; requestId?: string; errorCode?: string; body?: string };
+
 export class AppBarberApiError extends Error {
+  diag?: AppBarberDiag;
   constructor(message: string, public status: number, public errorCode?: number | string, public correlationId?: string, public rayId?: string) {
     super(message);
     this.name = "AppBarberApiError";
@@ -108,16 +112,27 @@ async function call<T>(organizationId: string, path: string, opts: { method?: "G
   } catch (e) {
     throw new AppBarberApiError(`Falha de comunicação com o AppBarber: ${(e as Error).message}`, 0, "NETWORK");
   }
-  const json = (await res.json().catch(() => ({}))) as Envelope<T> & { error?: string; message?: string; errorCode?: number };
+  const rawText = await res.text().catch(() => "");
+  let json: Envelope<T> & { error?: string; message?: string; errorCode?: number; correlation_id?: string; requestId?: string } = {};
+  try { json = rawText ? JSON.parse(rawText) : {}; } catch { /* corpo não-JSON: guardado em diag.body */ }
   if (!res.ok) {
     const hint: Record<number, string> = {
       401: "Chave recusada (ausente ou inválida).",
       403: "Acesso negado: chave inativa, saldo zerado ou IP não liberado pelo AppBarber.",
       429: "Limite de requisições do AppBarber atingido; tente em alguns minutos.",
     };
-    const rayId = res.headers.get("cf-ray") ?? res.headers.get("x-upstream-ray") ?? undefined;
-    const ids = [rayId ? `RayID ${rayId}` : "", json.correlationId ? `correlationId ${json.correlationId}` : ""].filter(Boolean).join(", ");
-    throw new AppBarberApiError(`AppBarber ${res.status}: ${json.message ?? hint[res.status] ?? "erro"}${hint[res.status] && json.message ? ` — ${hint[res.status]}` : ""}${ids ? ` (${ids})` : ""}`, res.status, json.errorCode ?? json.error, json.correlationId, rayId);
+    const h = (k: string) => res.headers.get(k) ?? undefined;
+    const rayId = h("cf-ray") ?? h("x-upstream-ray") ?? h("x-upstream-cf-ray") ?? undefined;
+    const correlationId = json.correlationId ?? json.correlation_id ?? h("x-correlation-id") ?? h("x-upstream-correlation-id");
+    const requestId = json.requestId ?? h("x-request-id") ?? h("x-amzn-requestid") ?? h("x-amz-cf-id") ?? h("x-upstream-request-id");
+    const ids = [rayId ? `RayID ${rayId}` : "", correlationId ? `correlationId ${correlationId}` : "", requestId ? `requestId ${requestId}` : ""].filter(Boolean).join(", ");
+    const err = new AppBarberApiError(`AppBarber ${res.status}: ${json.message ?? hint[res.status] ?? "erro"}${hint[res.status] && json.message ? ` — ${hint[res.status]}` : ""}${ids ? ` (${ids})` : ""}`, res.status, json.errorCode ?? json.error, correlationId, rayId);
+    err.diag = {
+      path, at: new Date().toISOString(), status: res.status, rayId, correlationId, requestId,
+      errorCode: json.errorCode !== undefined || json.error !== undefined ? String(json.errorCode ?? json.error) : undefined,
+      body: rawText ? rawText.split(secrets.apiKey).join("[chave]").replace(/\s+/g, " ").slice(0, 300) : undefined,
+    };
+    throw err;
   }
   return json.data as T;
 }
@@ -190,7 +205,7 @@ type AbFinancial = { balance?: number | string | null; inflows?: { total?: strin
 type AbOpenInvoice = { invoice_code?: number | null; invoice_value?: number | string | null; error?: number };
 type AbProduct = { item_code?: number; item_description?: string | null };
 
-type Metric<T> = { ok: true; value: T } | { ok: false; error: string };
+type Metric<T> = { ok: true; value: T } | { ok: false; error: string; diag?: AppBarberDiag };
 export type DaySnapshot = {
   kind: "daySnapshot";
   unitId: string;
@@ -202,10 +217,15 @@ export type DaySnapshot = {
   openInvoices: Metric<{ count: number; totalCents: number }>;
   professionals: Metric<{ names: string[]; scheduled: number; done: number; doneValueCents?: number; perProfessional?: { name: string; done: number; scheduled: number; valueCents: number }[] }>;
   products: Metric<{ count: number }>;
-};
+  /** IP de saída visto pelo AppBarber no momento da consulta (só quando houve erro). */
+  egressIp?: string | null;
+}
 
 async function metric<T>(fn: () => Promise<T>): Promise<Metric<T>> {
-  try { return { ok: true, value: await fn() }; } catch (e) { return { ok: false, error: (e as Error).message.slice(0, 300) }; }
+  try { return { ok: true, value: await fn() }; } catch (e) {
+    const diag = e instanceof AppBarberApiError ? e.diag : undefined;
+    return { ok: false, error: (e as Error).message.slice(0, 300), ...(diag ? { diag } : {}) };
+  }
 }
 
 async function unitWithCode(unitId: string) {
@@ -617,7 +637,9 @@ export const appBarber = {
       }),
       metric(async () => ({ count: ((await call<AbProduct[]>(organizationId, "/v1/products", { query: { establishment_code: code } })) ?? []).filter((p) => p.item_code != null).length })),
     ]);
-    return { kind: "daySnapshot", unitId, unitName: unit.name, date: day, fetchedAt: new Date().toISOString(), cash, billed, openInvoices, professionals, products };
+    const anyFailed = [cash, billed, openInvoices, professionals, products].some((m) => !m.ok);
+    const ip = anyFailed ? await egressIp((await load(organizationId)).config.baseUrl) : undefined;
+    return { kind: "daySnapshot", unitId, unitName: unit.name, date: day, fetchedAt: new Date().toISOString(), cash, billed, openInvoices, professionals, products, ...(anyFailed ? { egressIp: ip } : {}) };
   },
 
   /** Sincronização das unidades com agenda no AppBarber. */

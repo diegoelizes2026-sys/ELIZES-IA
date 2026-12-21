@@ -41,6 +41,7 @@ export async function refreshDaySummaries(organizationId: string, unitIds: strin
     const snap = await appBarber.daySnapshot(organizationId, u.id);
     const errors = [snap.cash, snap.billed, snap.openInvoices, snap.professionals, snap.products].flatMap((m) => (m.ok ? [] : [m.error]));
     const failed = errors.length;
+    if (failed) console.warn(`[appbarber resumo] ${u.name}: ${failed} chamada(s) com erro`, JSON.stringify({ egressIp: snap.egressIp, diag: [snap.cash, snap.billed, snap.openInvoices, snap.professionals, snap.products].flatMap((m) => (m.ok ? [] : [m.diag ?? m.error])) }));
     await logIntegration(organizationId, "APPBARBER", failed ? "warn" : "info", DAY_SUMMARY_MESSAGE, JSON.parse(JSON.stringify(snap)));
     parts.push(`${u.name}: ${failed ? `${failed} de 5 itens com erro (${errors[0]})` : "ok"}`);
   }

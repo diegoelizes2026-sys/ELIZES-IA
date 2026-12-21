@@ -8,7 +8,7 @@ import { fixture, resetDb } from "./helpers";
 
 type Call = { path: string; query: URLSearchParams };
 let calls: Call[] = [];
-let routes: Record<string, (c: Call) => { status: number; json: unknown }> = {};
+let routes: Record<string, (c: Call) => { status: number; json: unknown; headers?: Record<string, string> }> = {};
 const ok = (data: unknown) => () => ({ status: 200, json: { correlationId: "c", data } });
 
 beforeEach(async () => {
@@ -20,7 +20,7 @@ beforeEach(async () => {
     calls.push(c);
     const r = routes[c.path];
     const out = r ? r(c) : { status: 404, json: { message: "rota não simulada" } };
-    return new Response(JSON.stringify(out.json), { status: out.status });
+    return new Response(JSON.stringify(out.json), { status: out.status, headers: (out as { headers?: Record<string, string> }).headers });
   }));
 });
 afterEach(() => vi.unstubAllGlobals());
@@ -77,6 +77,20 @@ describe("Hoje no AppBarber", () => {
     const s = (await latestDaySummaries(f.organizationId, [f.unit.id])).get(f.unit.id)!;
     expect(s.cash.ok).toBe(false);
     expect(s.billed.ok).toBe(true);
+  });
+
+  it("guarda RayID, correlationId, horário e resposta das chamadas com erro, sem a chave", async () => {
+    const f = await setup();
+    routes["/v1/products"] = () => ({ status: 403, json: { correlationId: "corr-403", message: "Forbidden", echo: "k" }, headers: { "cf-ray": "abc123-GRU" } });
+    await refreshDaySummaries(f.organizationId, null);
+    const s = (await latestDaySummaries(f.organizationId, [f.unit.id])).get(f.unit.id)!;
+    expect(s.products.ok).toBe(false);
+    const d = !s.products.ok ? s.products.diag! : null;
+    expect(d).toMatchObject({ path: "/v1/products", status: 403, rayId: "abc123-GRU", correlationId: "corr-403" });
+    expect(Date.parse(d!.at)).not.toBeNaN();
+    expect(d!.body).toContain("Forbidden");
+    expect(d!.body).not.toContain('"k"');
+    expect("egressIp" in s).toBe(true);
   });
 
   it("não consulta de novo antes de 2 minutos (cada requisição é cobrada)", async () => {
