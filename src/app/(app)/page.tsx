@@ -151,7 +151,8 @@ function SetupSteps({ steps }: { steps: Step[] }) {
 const hhmm = (iso: string) => new Intl.DateTimeFormat("pt-BR", { timeZone: "America/Fortaleza", hour: "2-digit", minute: "2-digit" }).format(new Date(iso));
 
 type M<T> = { ok: true; value: T } | { ok: false; error: string } | undefined;
-const blocked = (e: string) => /\b403\b/.test(e);
+const blocked = (e: string) => /\b403\b/.test(e) && !/Ponte \(VPS\)/.test(e);
+const bridgeBlocked = (e: string) => /Ponte \(VPS\)/.test(e);
 
 /** Indicador grande com explicação curta. Valor indisponível nunca vira zero. */
 function Tile<T>({ title, explain, m, value, sub }: { title: string; explain: string; m: M<T>; value: (v: T) => React.ReactNode; sub?: (v: T) => React.ReactNode }) {
@@ -161,6 +162,7 @@ function Tile<T>({ title, explain, m, value, sub }: { title: string; explain: st
       <div className="mt-1 min-h-[2rem]">
         {!m ? <span className="text-2xl font-semibold text-ink-500">—</span>
           : m.ok ? <><div className="text-2xl font-semibold text-white">{value(m.value)}</div>{sub && <div className="text-[11px] text-ink-400">{sub(m.value)}</div>}</>
+          : bridgeBlocked(m.error) ? <div className="text-sm font-medium text-amber-500" title={m.error}>Bloqueado na ponte (VPS)</div>
           : blocked(m.error) ? <div className="text-sm font-medium text-amber-500" title={m.error}>Aguardando liberação do AppBarber</div>
           : <div className="text-[11px] leading-snug text-red-400" title={m.error}>{m.error.length > 90 ? `${m.error.slice(0, 90)}…` : m.error}</div>}
       </div>
@@ -173,6 +175,7 @@ function Tile<T>({ title, explain, m, value, sub }: { title: string; explain: st
 function TodayByUnit({ units, summaries, unidade }: { units: { id: string; name: string }[]; summaries: Map<string, DaySnapshot>; unidade: string }) {
   const last = [...summaries.values()].map((s) => s.fetchedAt).sort().pop();
   const anyBlocked = [...summaries.values()].some((s) => [s.cash, s.billed, s.openInvoices, s.products].some((m) => !m.ok && blocked(m.error)));
+  const bridgePaths = [...new Set([...summaries.values()].flatMap((s) => [s.cash, s.billed, s.openInvoices, s.professionals, s.products]).flatMap((m) => (!m.ok && bridgeBlocked(m.error) && "diag" in m && m.diag ? [m.diag.path] : []))) ];
   const reais = (c: number | null | undefined) => (c === null || c === undefined ? null : c / 100);
   const moneyData = units.map((u) => {
     const s = summaries.get(u.id);
@@ -188,6 +191,11 @@ function TodayByUnit({ units, summaries, unidade }: { units: { id: string; name:
     <Card className="mb-6" title={`Hoje no AppBarber · ${todayStr().split("-").reverse().join("/")}`}
       subtitle={last ? `Dados reais da API do AppBarber, atualizados às ${hhmm(last)}. A atualização é manual porque cada consulta à API é cobrada.` : "Ainda não atualizado hoje. Clique em Atualizar agora para buscar os números reais no AppBarber."}
       action={<ActionForm action={refreshDaySummaryAction} submitLabel="Atualizar agora" variant="secondary" inline><input type="hidden" name="unidade" value={unidade} /></ActionForm>}>
+      {bridgePaths.length > 0 && (
+        <div className="mb-4 rounded-xl border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-700">
+          A <b>ponte (VPS)</b> recusou estes caminhos com &quot;Endpoint not allowed&quot;; as chamadas não chegaram ao AppBarber. Libere na lista da ponte: <b>{bridgePaths.join(", ")}</b> e reinicie o serviço da ponte. Depois, clique em Atualizar agora.
+        </div>
+      )}
       {anyBlocked && (
         <div className="mb-4 rounded-xl border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-700">
           Caixa, faturado, comandas e produtos estão <b>aguardando o AppBarber liberar</b> esses acessos para a chave da API (pedido feito ao suporte). Assim que liberarem, é só clicar em Atualizar agora; nada precisa ser alterado aqui.

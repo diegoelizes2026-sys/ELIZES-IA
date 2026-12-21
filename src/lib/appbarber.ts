@@ -126,6 +126,11 @@ async function call<T>(organizationId: string, path: string, opts: { method?: "G
     const correlationId = json.correlationId ?? json.correlation_id ?? h("x-correlation-id") ?? h("x-upstream-correlation-id");
     const requestId = json.requestId ?? h("x-request-id") ?? h("x-amzn-requestid") ?? h("x-amz-cf-id") ?? h("x-upstream-request-id");
     const ids = [rayId ? `RayID ${rayId}` : "", correlationId ? `correlationId ${correlationId}` : "", requestId ? `requestId ${requestId}` : ""].filter(Boolean).join(", ");
+    if (bridgeBase && /endpoint not allowed/i.test(String(json.error ?? json.message ?? rawText))) {
+      const err = new AppBarberApiError(`Ponte (VPS) ${res.status}: o endpoint ${path} não está liberado na lista da ponte. A chamada não chegou ao AppBarber — libere esse caminho na VPS.`, res.status, "BRIDGE_ENDPOINT_NOT_ALLOWED");
+      err.diag = { path, at: new Date().toISOString(), status: res.status, errorCode: "BRIDGE_ENDPOINT_NOT_ALLOWED", body: rawText.slice(0, 300) };
+      throw err;
+    }
     const err = new AppBarberApiError(`AppBarber ${res.status}: ${json.message ?? hint[res.status] ?? "erro"}${hint[res.status] && json.message ? ` — ${hint[res.status]}` : ""}${ids ? ` (${ids})` : ""}`, res.status, json.errorCode ?? json.error, correlationId, rayId);
     err.diag = {
       path, at: new Date().toISOString(), status: res.status, rayId, correlationId, requestId,

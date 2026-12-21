@@ -93,6 +93,19 @@ describe("Hoje no AppBarber", () => {
     expect("egressIp" in s).toBe(true);
   });
 
+  it("identifica bloqueio da ponte (VPS) com Endpoint not allowed, sem culpar o AppBarber", async () => {
+    const f = await setup();
+    vi.stubEnv("APPBARBER_BRIDGE_URL", "https://ponte.exemplo.test");
+    vi.stubEnv("APPBARBER_BRIDGE_TOKEN", "t");
+    routes["/proxy"] = () => ({ status: 403, json: { error: "Endpoint not allowed" } });
+    try {
+      await refreshDaySummaries(f.organizationId, null);
+      const s = (await latestDaySummaries(f.organizationId, [f.unit.id])).get(f.unit.id)!;
+      expect(!s.billed.ok && s.billed.error).toMatch(/Ponte \(VPS\).*\/v1\/reports\/financial.*não chegou ao AppBarber/);
+      expect(!s.billed.ok && s.billed.diag?.errorCode).toBe("BRIDGE_ENDPOINT_NOT_ALLOWED");
+    } finally { vi.unstubAllEnvs(); }
+  });
+
   it("não consulta de novo antes de 2 minutos (cada requisição é cobrada)", async () => {
     const f = await setup();
     await refreshDaySummaries(f.organizationId, null);
