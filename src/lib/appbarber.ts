@@ -220,7 +220,7 @@ export type DaySnapshot = {
   cash: Metric<{ registers: number; open: number; balanceCents: number; initialCents: number }>;
   billed: Metric<{ grossCents: number; netCents: number | null; outflowCents: number | null }>;
   openInvoices: Metric<{ count: number; totalCents: number }>;
-  professionals: Metric<{ names: string[]; scheduled: number; done: number; doneValueCents?: number; perProfessional?: { name: string; done: number; scheduled: number; valueCents: number }[] }>;
+  professionals: Metric<{ names: string[]; scheduled: number; done: number; doneValueCents?: number; clients?: number; perProfessional?: { name: string; done: number; scheduled: number; valueCents: number; clients?: number }[] }>;
   products: Metric<{ count: number }>;
   /** IP de saída visto pelo AppBarber no momento da consulta (só quando houve erro). */
   egressIp?: string | null;
@@ -635,10 +635,21 @@ export const appBarber = {
         };
         for (const r of scheduled ?? []) row(r).scheduled++;
         let doneValueCents = 0;
-        for (const r of done ?? []) { const p = row(r); p.done++; const v = moneyToCents(r.service_value) ?? 0; p.valueCents += v; doneValueCents += v; }
-        const perProfessional = [...per.values()].sort((a, b) => b.done + b.scheduled - (a.done + a.scheduled) || a.name.localeCompare(b.name, "pt-BR"));
+        // Cliente atendido = telefone (ou nome) distinto entre os atendimentos realizados: corte + barba do mesmo cliente conta 1.
+        const clientKey = (r: AbHistory) => (String(r.client_phone ?? "").replace(/\D/g, "") || String(r.client_name ?? "").trim().toLowerCase() || `ag:${r.appointment_code}`);
+        const clientsBy = new Map<string, Set<string>>();
+        const allClients = new Set<string>();
+        for (const r of done ?? []) {
+          const p = row(r); p.done++;
+          const v = moneyToCents(r.service_value) ?? 0; p.valueCents += v; doneValueCents += v;
+          const k = clientKey(r); allClients.add(k);
+          if (!clientsBy.has(p.name)) clientsBy.set(p.name, new Set());
+          clientsBy.get(p.name)!.add(k);
+        }
+        const perProfessional = [...per.values()].map((p) => ({ ...p, clients: clientsBy.get(p.name)?.size ?? 0 }))
+          .sort((a, b) => b.done + b.scheduled - (a.done + a.scheduled) || a.name.localeCompare(b.name, "pt-BR"));
         const names = perProfessional.map((p) => p.name).filter((n) => n !== "Sem profissional").sort((a, b) => a.localeCompare(b, "pt-BR"));
-        return { names, scheduled: (scheduled ?? []).length, done: (done ?? []).length, doneValueCents, perProfessional };
+        return { names, scheduled: (scheduled ?? []).length, done: (done ?? []).length, doneValueCents, clients: allClients.size, perProfessional };
       }),
       metric(async () => ({ count: ((await call<AbProduct[]>(organizationId, "/v1/products", { query: { establishment_code: code } })) ?? []).filter((p) => p.item_code != null).length })),
     ]);

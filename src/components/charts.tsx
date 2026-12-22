@@ -151,16 +151,17 @@ export function TodayProfessionalsChart({ data }: { data: { name: string; realiz
 }
 
 /** Hoje no AppBarber: valor dos serviços realizados por profissional. */
-export function TodayProfessionalValueChart({ data }: { data: { name: string; valor: number }[] }) {
+export function TodayProfessionalValueChart({ data, label = "Serviços realizados", currency = true }: { data: { name: string; valor: number }[]; label?: string; currency?: boolean }) {
   if (!data.some((d) => d.valor)) return <Empty h={240} />;
+  const fmt = (v: number) => (currency ? money(v) : String(v));
   return (
     <ResponsiveContainer width="100%" height={260}>
       <BarChart data={data}>
         {GRID}
         <XAxis dataKey="name" {...AXIS} interval={0} angle={data.length > 5 ? -20 : 0} textAnchor={data.length > 5 ? "end" : "middle"} height={data.length > 5 ? 50 : 30} />
-        <YAxis {...AXIS} tickFormatter={money} width={70} />
-        <Tooltip {...TIP} formatter={(v) => money(Number(v))} />
-        <Bar dataKey="valor" name="Serviços realizados" fill={ORANGE} radius={[6, 6, 0, 0]} />
+        <YAxis {...AXIS} tickFormatter={fmt} width={currency ? 70 : 30} allowDecimals={!currency ? false : true} />
+        <Tooltip {...TIP} formatter={(v) => (currency ? Number(v).toLocaleString("pt-BR", { style: "currency", currency: "BRL" }) : v)} />
+        <Bar dataKey="valor" name={label} fill={currency ? ORANGE : ORANGE_SOFT} radius={[6, 6, 0, 0]} />
       </BarChart>
     </ResponsiveContainer>
   );

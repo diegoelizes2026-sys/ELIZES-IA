@@ -207,13 +207,17 @@ function TodayByUnit({ units, summaries, unidade }: { units: { id: string; name:
         return (
           <div key={u.id} className="mb-6 last:mb-0">
             {units.length > 1 && <h3 className="mb-2 text-sm font-semibold text-white">{u.name}</h3>}
-            <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
+            <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
               <Tile title="Caixa do dia" explain="Saldo do caixa no AppBarber agora (abertura + entradas − saídas)." m={s?.cash}
                 value={(v) => (v.registers ? brl(v.balanceCents) : "Fechado")} sub={(v) => (v.registers ? `${v.open ? "caixa aberto" : "caixa fechado"} · abertura ${brl(v.initialCents)}` : "nenhum caixa aberto hoje")} />
               <Tile title="Faturado hoje" explain="Total de entradas lançadas hoje no financeiro do AppBarber." m={s?.billed}
                 value={(v) => brl(v.grossCents)} sub={(v) => (v.netCents !== null && v.netCents !== v.grossCents ? `líquido ${brl(v.netCents)}` : "valor bruto")} />
               <Tile title="Serviços realizados" explain="Soma dos serviços marcados como realizados hoje na agenda (não é o caixa)." m={s?.professionals}
                 value={(v) => (v.doneValueCents === undefined ? "—" : brl(v.doneValueCents))} sub={(v) => `${v.done} atendimentos realizados`} />
+              <Tile title="Clientes atendidos" explain="Clientes diferentes atendidos hoje (corte + barba do mesmo cliente conta 1)." m={s?.professionals}
+                value={(v) => (v.clients === undefined ? "—" : v.clients)} sub={(v) => `${v.done} serviços realizados`} />
+              <Tile title="Ticket médio" explain="Valor dos serviços realizados ÷ clientes atendidos hoje." m={s?.professionals}
+                value={(v) => (v.clients ? brl(Math.round((v.doneValueCents ?? 0) / v.clients)) : "—")} sub={(v) => (v.clients ? `${brl(v.doneValueCents ?? 0)} ÷ ${v.clients} clientes` : "sem atendimentos realizados")} />
               <Tile title="Comandas abertas" explain="Comandas de hoje ainda não fechadas no AppBarber." m={s?.openInvoices}
                 value={(v) => v.count} sub={(v) => (v.count ? `${brl(v.totalCents)} em aberto` : "nenhuma em aberto")} />
               <Tile title="Profissionais trabalhando" explain="Quem tem atendimento realizado ou agendado hoje." m={s?.professionals}
@@ -230,6 +234,16 @@ function TodayByUnit({ units, summaries, unidade }: { units: { id: string; name:
                   <TodayProfessionalsChart data={pros.filter((p) => p.name !== "Sem profissional").map((p) => ({ name: p.name, realizados: p.done, agendados: p.scheduled }))} />
                 </div>
                 <div>
+                  <div className="mb-1 text-xs font-medium text-ink-300">Clientes atendidos por barbeiro hoje</div>
+                  <div className="mb-2 text-[11px] text-ink-500">Clientes diferentes com atendimento realizado.</div>
+                  <TodayProfessionalValueChart label="Clientes atendidos" currency={false} data={pros.filter((p) => p.name !== "Sem profissional").map((p) => ({ name: p.name, valor: p.clients ?? 0 }))} />
+                </div>
+                <div>
+                  <div className="mb-1 text-xs font-medium text-ink-300">Ticket médio por barbeiro hoje</div>
+                  <div className="mb-2 text-[11px] text-ink-500">Valor realizado ÷ clientes atendidos pelo barbeiro.</div>
+                  <TodayProfessionalValueChart label="Ticket médio" data={pros.filter((p) => p.name !== "Sem profissional" && p.clients).map((p) => ({ name: p.name, valor: Math.round(p.valueCents / (p.clients || 1)) / 100 }))} />
+                </div>
+                <div>
                   <div className="mb-1 text-xs font-medium text-ink-300">Valor dos serviços realizados por profissional</div>
                   <div className="mb-2 text-[11px] text-ink-500">Soma do preço dos serviços realizados hoje, pela agenda do AppBarber.</div>
                   <TodayProfessionalValueChart data={pros.filter((p) => p.name !== "Sem profissional").map((p) => ({ name: p.name, valor: p.valueCents / 100 }))} />
@@ -238,11 +252,11 @@ function TodayByUnit({ units, summaries, unidade }: { units: { id: string; name:
             )}
             {pros.length > 0 && (
               <div className="mt-4 overflow-x-auto">
-                <table className="w-full min-w-[340px] text-sm">
-                  <thead><tr className="text-left text-xs text-ink-400"><th className="py-1.5 pr-3 font-medium">Profissional</th><th className="py-1.5 pr-3 font-medium">Realizados</th><th className="py-1.5 pr-3 font-medium">Agendados</th><th className="py-1.5 pr-3 font-medium">Valor</th></tr></thead>
+                <table className="w-full min-w-[520px] text-sm">
+                  <thead><tr className="text-left text-xs text-ink-400"><th className="py-1.5 pr-3 font-medium">Profissional</th><th className="py-1.5 pr-3 font-medium">Realizados</th><th className="py-1.5 pr-3 font-medium">Agendados</th><th className="py-1.5 pr-3 font-medium">Clientes</th><th className="py-1.5 pr-3 font-medium">Valor</th><th className="py-1.5 pr-3 font-medium">Ticket médio</th></tr></thead>
                   <tbody className="divide-y divide-ink-800">
                     {pros.map((p) => (
-                      <tr key={p.name}><td className="py-1.5 pr-3 text-white">{p.name}</td><td className="py-1.5 pr-3">{p.done}</td><td className="py-1.5 pr-3">{p.scheduled}</td><td className="py-1.5 pr-3">{brl(p.valueCents)}</td></tr>
+                      <tr key={p.name}><td className="py-1.5 pr-3 text-white">{p.name}</td><td className="py-1.5 pr-3">{p.done}</td><td className="py-1.5 pr-3">{p.scheduled}</td><td className="py-1.5 pr-3">{p.clients ?? "—"}</td><td className="py-1.5 pr-3">{brl(p.valueCents)}</td><td className="py-1.5 pr-3 font-medium text-white">{p.clients ? brl(Math.round(p.valueCents / p.clients)) : "—"}</td></tr>
                     ))}
                   </tbody>
                 </table>

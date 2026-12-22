@@ -33,7 +33,7 @@ async function setup() {
   routes["/v1/reports/financial"] = ok([{ month: "Dezembro/2026", balance: 280, inflows: { total: "1.250,90", total_net: "1200,00" }, outflows: { total: 20 } }]);
   routes["/v1/invoice"] = ok([{ invoice_code: 1, invoice_value: 40, error: 0 }, { invoice_code: 2, invoice_value: 65.5, error: 0 }]);
   routes["/v1/appointments/history"] = (c) => ok(c.query.get("status_type") === "2"
-    ? [{ appointment_code: 1, employee_name: "Matheus", service_value: "45,00" }, { appointment_code: 2, employee_name: "William", service_value: 30 }]
+    ? [{ appointment_code: 1, employee_name: "Matheus", service_value: "45,00", client_phone: "5585999990001" }, { appointment_code: 2, employee_name: "William", service_value: 30, client_phone: "5585999990002" }, { appointment_code: 5, employee_name: "Matheus", service_value: "25,00", client_phone: "5585999990001" }]
     : [{ appointment_code: 3, employee_name: "Matheus" }, { appointment_code: 4, employee_name: "Davi" }])();
   routes["/v1/products"] = ok([{ item_code: 1, item_description: "Pomada" }, { item_code: 2, item_description: "Óleo" }]);
   return f;
@@ -56,11 +56,11 @@ describe("Hoje no AppBarber", () => {
     expect(s.billed).toEqual({ ok: true, value: { grossCents: 125090, netCents: 120000, outflowCents: 2000 } });
     expect(s.openInvoices).toEqual({ ok: true, value: { count: 2, totalCents: 10550 } });
     expect(s.professionals).toEqual({ ok: true, value: {
-      names: ["Davi", "Matheus", "William"], scheduled: 2, done: 2, doneValueCents: 7500,
+      names: ["Davi", "Matheus", "William"], scheduled: 2, done: 3, doneValueCents: 10000, clients: 2,
       perProfessional: [
-        { name: "Matheus", done: 1, scheduled: 1, valueCents: 4500 },
-        { name: "Davi", done: 0, scheduled: 1, valueCents: 0 },
-        { name: "William", done: 1, scheduled: 0, valueCents: 3000 },
+        { name: "Matheus", done: 2, scheduled: 1, valueCents: 7000, clients: 1 },
+        { name: "Davi", done: 0, scheduled: 1, valueCents: 0, clients: 0 },
+        { name: "William", done: 1, scheduled: 0, valueCents: 3000, clients: 1 },
       ],
     } });
     expect(s.products).toEqual({ ok: true, value: { count: 2 } });
