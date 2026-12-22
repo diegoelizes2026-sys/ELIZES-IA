@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { Users, UserCheck, UserX, RotateCcw, CalendarCheck, CalendarClock, CalendarX, Wallet, Sparkles, Bot, MessageSquare, Percent, Inbox, Send, Smartphone, Target, Check } from "lucide-react";
+import { Store, TrendingUp, Scissors, Receipt, ClipboardList, Package, Users, UserCheck, UserX, RotateCcw, CalendarCheck, CalendarClock, CalendarX, Wallet, Sparkles, Bot, MessageSquare, Percent, Inbox, Send, Smartphone, Target, Check } from "lucide-react";
 import { requireUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { messagingKpis, messagesSeries, dashboardKpis, periodFromParams, revenueByUnit, appointmentsPerDay, byProfessional, monthlyRevenue, campaignPerformance } from "@/lib/metrics";
@@ -154,19 +154,38 @@ type M<T> = { ok: true; value: T } | { ok: false; error: string } | undefined;
 const blocked = (e: string) => /\b403\b/.test(e) && !/Ponte \(VPS\)/.test(e);
 const bridgeBlocked = (e: string) => /Ponte \(VPS\)/.test(e);
 
-/** Indicador grande com explicação curta. Valor indisponível nunca vira zero. */
-function Tile<T>({ title, explain, m, value, sub }: { title: string; explain: string; m: M<T>; value: (v: T) => React.ReactNode; sub?: (v: T) => React.ReactNode }) {
+const TONES = {
+  green: { stripe: "bg-emerald-500", icon: "bg-emerald-500 text-[#ffffff] shadow-emerald-500/30", bg: "from-emerald-50", value: "text-emerald-700", pill: "bg-emerald-100 text-emerald-800" },
+  orange: { stripe: "bg-orange-500", icon: "bg-orange-500 text-[#ffffff] shadow-orange-500/30", bg: "from-orange-50", value: "text-orange-600", pill: "bg-orange-100 text-orange-800" },
+  blue: { stripe: "bg-blue-500", icon: "bg-blue-500 text-[#ffffff] shadow-blue-500/30", bg: "from-blue-50", value: "text-blue-700", pill: "bg-blue-100 text-blue-800" },
+  violet: { stripe: "bg-violet-500", icon: "bg-violet-500 text-[#ffffff] shadow-violet-500/30", bg: "from-violet-50", value: "text-violet-700", pill: "bg-violet-100 text-violet-800" },
+  pink: { stripe: "bg-pink-500", icon: "bg-pink-500 text-[#ffffff] shadow-pink-500/30", bg: "from-pink-50", value: "text-pink-600", pill: "bg-pink-100 text-pink-800" },
+  amber: { stripe: "bg-amber-500", icon: "bg-amber-500 text-[#ffffff] shadow-amber-500/30", bg: "from-amber-50", value: "text-amber-700", pill: "bg-amber-100 text-amber-800" },
+  cyan: { stripe: "bg-cyan-500", icon: "bg-cyan-500 text-[#ffffff] shadow-cyan-500/30", bg: "from-cyan-50", value: "text-cyan-700", pill: "bg-cyan-100 text-cyan-800" },
+  slate: { stripe: "bg-slate-500", icon: "bg-slate-600 text-[#ffffff] shadow-slate-500/30", bg: "from-slate-50", value: "text-slate-800", pill: "bg-slate-100 text-slate-700" },
+} as const;
+
+/** Indicador colorido com ícone e explicação curta. Valor indisponível nunca vira zero. */
+function Tile<T>({ title, explain, m, value, sub, tone, icon }: { title: string; explain: string; m: M<T>; value: (v: T) => React.ReactNode; sub?: (v: T) => React.ReactNode; tone: keyof typeof TONES; icon: React.ReactNode }) {
+  const t = TONES[tone];
   return (
-    <div className="rounded-xl border border-ink-700 bg-ink-900/40 p-3">
-      <div className="text-xs font-medium text-ink-300">{title}</div>
-      <div className="mt-1 min-h-[2rem]">
-        {!m ? <span className="text-2xl font-semibold text-ink-500">—</span>
-          : m.ok ? <><div className="text-2xl font-semibold text-white">{value(m.value)}</div>{sub && <div className="text-[11px] text-ink-400">{sub(m.value)}</div>}</>
-          : bridgeBlocked(m.error) ? <div className="text-sm font-medium text-amber-500" title={m.error}>Bloqueado na ponte (VPS)</div>
-          : blocked(m.error) ? <div className="text-sm font-medium text-amber-500" title={m.error}>Aguardando liberação do AppBarber</div>
-          : <div className="text-[11px] leading-snug text-red-400" title={m.error}>{m.error.length > 90 ? `${m.error.slice(0, 90)}…` : m.error}</div>}
+    <div className={`relative overflow-hidden rounded-2xl border border-slate-200 bg-gradient-to-br ${t.bg} to-[#ffffff] p-4 shadow-sm transition hover:-translate-y-0.5 hover:shadow-md`}>
+      <div className={`absolute inset-x-0 top-0 h-1 ${t.stripe}`} />
+      <div className="flex items-center gap-2.5">
+        <span className={`grid h-9 w-9 shrink-0 place-items-center rounded-xl shadow-md ${t.icon}`}>{icon}</span>
+        <span className="text-[13px] font-semibold leading-tight text-slate-700">{title}</span>
       </div>
-      <div className="mt-1.5 text-[11px] leading-snug text-ink-500">{explain}</div>
+      <div className="mt-3 min-h-[3.25rem]">
+        {!m ? <span className="text-3xl font-bold text-slate-300">—</span>
+          : m.ok ? <>
+              <div className={`text-[28px] font-bold leading-none tracking-tight tabular-nums ${t.value}`}>{value(m.value)}</div>
+              {sub && <span className={`mt-2 inline-block rounded-full px-2 py-0.5 text-[11px] font-medium ${t.pill}`}>{sub(m.value)}</span>}
+            </>
+          : bridgeBlocked(m.error) ? <span className="inline-block rounded-full bg-amber-100 px-2 py-1 text-xs font-semibold text-amber-800" title={m.error}>Bloqueado na ponte (VPS)</span>
+          : blocked(m.error) ? <span className="inline-block rounded-full bg-amber-100 px-2 py-1 text-xs font-semibold text-amber-800" title={m.error}>Aguardando liberação</span>
+          : <div className="text-[11px] leading-snug text-red-600" title={m.error}>{m.error.length > 90 ? `${m.error.slice(0, 90)}…` : m.error}</div>}
+      </div>
+      <p className="mt-2 border-t border-slate-200/70 pt-2 text-[11px] leading-snug text-slate-500">{explain}</p>
     </div>
   );
 }
@@ -176,6 +195,7 @@ function TodayByUnit({ units, summaries, unidade }: { units: { id: string; name:
   const last = [...summaries.values()].map((s) => s.fetchedAt).sort().pop();
   const anyBlocked = [...summaries.values()].some((s) => [s.cash, s.billed, s.openInvoices, s.products].some((m) => !m.ok && blocked(m.error)));
   const bridgePaths = [...new Set([...summaries.values()].flatMap((s) => [s.cash, s.billed, s.openInvoices, s.professionals, s.products]).flatMap((m) => (!m.ok && bridgeBlocked(m.error) && "diag" in m && m.diag ? [m.diag.path] : []))) ];
+  const allOk = [...summaries.values()].every((s) => [s.cash, s.billed, s.openInvoices, s.professionals, s.products].every((m) => m.ok));
   const reais = (c: number | null | undefined) => (c === null || c === undefined ? null : c / 100);
   const moneyData = units.map((u) => {
     const s = summaries.get(u.id);
@@ -188,9 +208,21 @@ function TodayByUnit({ units, summaries, unidade }: { units: { id: string; name:
     };
   });
   return (
-    <Card className="mb-6" title={`Hoje no AppBarber · ${todayStr().split("-").reverse().join("/")}`}
-      subtitle={last ? `Dados reais da API do AppBarber, atualizados às ${hhmm(last)}. A atualização é manual porque cada consulta à API é cobrada.` : "Ainda não atualizado hoje. Clique em Atualizar agora para buscar os números reais no AppBarber."}
-      action={<ActionForm action={refreshDaySummaryAction} submitLabel="Atualizar agora" variant="secondary" inline><input type="hidden" name="unidade" value={unidade} /></ActionForm>}>
+    <Card className="mb-6"
+      title={<span className="flex items-center gap-2.5">
+        <span className="grid h-9 w-9 place-items-center rounded-xl bg-gradient-to-br from-orange-500 to-orange-600 text-[#ffffff] shadow-md shadow-orange-500/30"><Store size={18} /></span>
+        <span><span className="block text-base font-bold text-slate-900">Hoje no AppBarber</span><span className="block text-xs font-medium text-slate-500">{todayStr().split("-").reverse().join("/")} · números reais do dia</span></span>
+      </span>}
+      subtitle={<span className="mt-2 flex flex-wrap items-center gap-2">
+        {last
+          ? <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-[11px] font-medium text-slate-600">Atualizado às {hhmm(last)}</span>
+          : <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-[11px] font-medium text-slate-600">Ainda não atualizado hoje</span>}
+        {last && (allOk
+          ? <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-800">● Tudo certo</span>
+          : <span className="rounded-full bg-amber-100 px-2.5 py-0.5 text-[11px] font-semibold text-amber-800">● Com pendências</span>)}
+        <span className="text-[11px] text-slate-400">Atualização manual: cada consulta à API do AppBarber é cobrada.</span>
+      </span>}
+      action={<ActionForm action={refreshDaySummaryAction} submitLabel="↻ Atualizar agora" variant="primary" inline><input type="hidden" name="unidade" value={unidade} /></ActionForm>}>
       {bridgePaths.length > 0 && (
         <div className="mb-4 rounded-xl border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-700">
           A <b>ponte (VPS)</b> recusou estes caminhos com &quot;Endpoint not allowed&quot;; as chamadas não chegaram ao AppBarber. Libere na lista da ponte: <b>{bridgePaths.join(", ")}</b> e reinicie o serviço da ponte. Depois, clique em Atualizar agora.
@@ -207,23 +239,23 @@ function TodayByUnit({ units, summaries, unidade }: { units: { id: string; name:
         return (
           <div key={u.id} className="mb-6 last:mb-0">
             {units.length > 1 && <h3 className="mb-2 text-sm font-semibold text-white">{u.name}</h3>}
-            <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-              <Tile title="Caixa do dia" explain="Saldo do caixa no AppBarber agora (abertura + entradas − saídas)." m={s?.cash}
-                value={(v) => (v.registers ? brl(v.balanceCents) : "Fechado")} sub={(v) => (v.registers ? `${v.open ? "caixa aberto" : "caixa fechado"} · abertura ${brl(v.initialCents)}` : "nenhum caixa aberto hoje")} />
-              <Tile title="Faturado hoje" explain="Total de entradas lançadas hoje no financeiro do AppBarber." m={s?.billed}
-                value={(v) => brl(v.grossCents)} sub={(v) => (v.netCents !== null && v.netCents !== v.grossCents ? `líquido ${brl(v.netCents)}` : "valor bruto")} />
-              <Tile title="Serviços realizados" explain="Soma dos serviços marcados como realizados hoje na agenda (não é o caixa)." m={s?.professionals}
-                value={(v) => (v.doneValueCents === undefined ? "—" : brl(v.doneValueCents))} sub={(v) => `${v.done} atendimentos realizados`} />
-              <Tile title="Clientes atendidos" explain="Clientes diferentes atendidos hoje (corte + barba do mesmo cliente conta 1)." m={s?.professionals}
+            <div className="grid grid-cols-1 gap-3 min-[420px]:grid-cols-2 lg:grid-cols-4">
+              <Tile tone="green" icon={<Wallet size={18} />} title="Caixa do dia" explain="Saldo do caixa agora (abertura + entradas − saídas)." m={s?.cash}
+                value={(v) => (v.registers ? brl(v.balanceCents) : "Fechado")} sub={(v) => (v.registers ? `${v.open ? "Caixa aberto" : "Caixa fechado"} · abertura ${brl(v.initialCents)}` : "Nenhum caixa aberto hoje")} />
+              <Tile tone="orange" icon={<TrendingUp size={18} />} title="Faturado hoje" explain="Total de entradas lançadas hoje no financeiro." m={s?.billed}
+                value={(v) => brl(v.grossCents)} sub={(v) => (v.netCents !== null && v.netCents !== v.grossCents ? `Líquido ${brl(v.netCents)}` : "Valor bruto")} />
+              <Tile tone="blue" icon={<Scissors size={18} />} title="Serviços realizados" explain="Soma dos serviços concluídos na agenda (não é o caixa)." m={s?.professionals}
+                value={(v) => (v.doneValueCents === undefined ? "—" : brl(v.doneValueCents))} sub={(v) => `${v.done} atendimentos`} />
+              <Tile tone="violet" icon={<Users size={18} />} title="Clientes atendidos" explain="Clientes diferentes hoje (corte + barba do mesmo cliente = 1)." m={s?.professionals}
                 value={(v) => (v.clients === undefined ? "—" : v.clients)} sub={(v) => `${v.done} serviços realizados`} />
-              <Tile title="Ticket médio" explain="Valor dos serviços realizados ÷ clientes atendidos hoje." m={s?.professionals}
-                value={(v) => (v.clients ? brl(Math.round((v.doneValueCents ?? 0) / v.clients)) : "—")} sub={(v) => (v.clients ? `${brl(v.doneValueCents ?? 0)} ÷ ${v.clients} clientes` : "sem atendimentos realizados")} />
-              <Tile title="Comandas abertas" explain="Comandas de hoje ainda não fechadas no AppBarber." m={s?.openInvoices}
-                value={(v) => v.count} sub={(v) => (v.count ? `${brl(v.totalCents)} em aberto` : "nenhuma em aberto")} />
-              <Tile title="Profissionais trabalhando" explain="Quem tem atendimento realizado ou agendado hoje." m={s?.professionals}
-                value={(v) => v.names.length} sub={(v) => `${v.done} realizados · ${v.scheduled} ainda agendados`} />
-              <Tile title="Produtos" explain="Produtos cadastrados. A API do AppBarber não informa a quantidade em estoque." m={s?.products}
-                value={(v) => v.count} sub={() => "estoque: não disponível na API"} />
+              <Tile tone="pink" icon={<Receipt size={18} />} title="Ticket médio" explain="Quanto cada cliente gastou em média hoje." m={s?.professionals}
+                value={(v) => (v.clients ? brl(Math.round((v.doneValueCents ?? 0) / v.clients)) : "—")} sub={(v) => (v.clients ? `${brl(v.doneValueCents ?? 0)} ÷ ${v.clients} clientes` : "Sem atendimentos ainda")} />
+              <Tile tone="amber" icon={<ClipboardList size={18} />} title="Comandas abertas" explain="Comandas de hoje ainda não fechadas." m={s?.openInvoices}
+                value={(v) => v.count} sub={(v) => (v.count ? `${brl(v.totalCents)} em aberto` : "Nenhuma em aberto")} />
+              <Tile tone="cyan" icon={<UserCheck size={18} />} title="Profissionais trabalhando" explain="Com atendimento realizado ou agendado hoje." m={s?.professionals}
+                value={(v) => v.names.length} sub={(v) => `${v.done} feitos · ${v.scheduled} na fila`} />
+              <Tile tone="slate" icon={<Package size={18} />} title="Produtos" explain="Cadastrados no AppBarber. A API não informa o estoque." m={s?.products}
+                value={(v) => v.count} sub={() => "Estoque: indisponível na API"} />
             </div>
             {s && <SupportDiag s={s} />}
             {pros.length > 0 && (
