@@ -164,7 +164,11 @@ export function Kiosk({ paired, unitName, hours }: { paired: boolean; unitName: 
   const [pick, setPick] = useState<{ startsAt: string; time: string; professionalId: string; professionalName: string } | null>(null);
   const idle = useRef<ReturnType<typeof setTimeout> | null>(null);
 
+  // Página aberta há muito tempo pode estar com a versão antiga do sistema: ao voltar ao início, recarrega
+  // (o tablet continua ativado). Assim correções publicadas chegam ao totem sem ninguém mexer.
+  const loadedAt = useRef(Date.now());
   const reset = useCallback(() => {
+    if (Date.now() - loadedAt.current > 15 * 60000) { window.location.reload(); return; }
     setScreen((cur) => (cur.s === "pair" ? cur : { s: "home" }));
     setPhone(""); setClient(null); setName(""); setError(null);
     setPro(undefined); setServiceIds([]); setDay(null); setSlots(null); setPick(null); setObs(""); setObsOpen(false); setQuiet(false);
