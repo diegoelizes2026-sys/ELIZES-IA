@@ -1,6 +1,6 @@
 "use client";
 import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
-import { CalendarCheck, Scissors, CreditCard, Pointer, MapPin, Clock, ArrowLeft, Smartphone, Trash2, Delete, ChevronRight, Lock, type LucideIcon } from "lucide-react";
+import { CalendarCheck, Scissors, CreditCard, Pointer, MapPin, Clock, ArrowLeft, Smartphone, Trash2, Delete, ChevronRight, Lock, LogOut, User, CheckCircle2, ReceiptText, CalendarDays, Smartphone as Pos, ScanLine, Wifi, XCircle, AlertTriangle, type LucideIcon } from "lucide-react";
 import {
   pairAction, lookupAction, checkInAction, cancelRequestAction, startPaymentAction, paymentStatusAction, cancelPaymentAction,
   catalogAction, slotsAction, bookAction, type KioskResult,
@@ -20,7 +20,7 @@ type Screen =
   | { s: "pair" } | { s: "home" } | { s: "phone"; intent: Intent }
   | { s: "appts" } | { s: "invoices" } | { s: "method"; invoice: Invoice } | { s: "paying"; paymentId: string; view: PayView }
   | { s: "pro" } | { s: "services" } | { s: "datetime" }
-  | { s: "done"; title: string; text: string; tone: "ok" | "warn" };
+  | { s: "done"; title: string; text: string; tone: "ok" | "warn"; checkin?: { pro: string | null; photo: string | null; time: string } };
 
 const brl = (c: number | null | undefined) => (c == null ? "—" : (c / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" }));
 const WEEK = ["DOM", "SEG", "TER", "QUA", "QUI", "SEX", "SÁB"];
@@ -42,13 +42,12 @@ const PERIODS = [
   { id: "tarde", label: "Tarde", test: (t: string) => t >= "12:00" && t < "18:00" },
   { id: "noite", label: "Noite", test: (t: string) => t >= "18:00" },
 ] as const;
-const METHODS: { id: Method; label: string; hint: string; color: string }[] = [
-  { id: "PIX", label: "Pix", hint: "QR Code na tela da maquininha", color: "from-emerald-500 to-teal-600" },
-  { id: "CREDITO", label: "Cartão de crédito", hint: "Aproxime ou insira na maquininha", color: "from-blue-500 to-indigo-600" },
-  { id: "DEBITO", label: "Cartão de débito", hint: "Aproxime ou insira na maquininha", color: "from-violet-500 to-fuchsia-600" },
+const METHODS: { id: Method; short: string; icon: LucideIcon; iconColor: string; tile: string }[] = [
+  { id: "PIX", short: "PIX", icon: ScanLine, iconColor: "text-teal-300", tile: "bg-teal-950/60 ring-4 ring-teal-400 shadow-[0_0_30px_rgba(45,212,191,0.45)]" },
+  { id: "CREDITO", short: "Crédito", icon: CreditCard, iconColor: "text-sky-400", tile: "bg-blue-950/60 ring-4 ring-blue-500 shadow-[0_0_30px_rgba(59,130,246,0.5)]" },
+  { id: "DEBITO", short: "Débito", icon: Wifi, iconColor: "text-violet-300", tile: "bg-violet-950/60 ring-4 ring-violet-500 shadow-[0_0_30px_rgba(139,92,246,0.5)]" },
 ];
 const IDLE_MS = 90_000;
-const ACCENT = "text-orange-400";
 
 function Big({ children, onClick, className = "", disabled }: { children: React.ReactNode; onClick?: () => void; className?: string; disabled?: boolean }) {
   return (
@@ -60,13 +59,58 @@ function Big({ children, onClick, className = "", disabled }: { children: React.
 }
 
 /** Título em duas cores, como "Selecionar Profissional". */
-function Title({ a, b }: { a: string; b: string }) {
-  return <h1 className="text-4xl font-black italic leading-tight tracking-tight">{a} <span className="bg-gradient-to-r from-orange-400 to-amber-400 bg-clip-text text-transparent">{b}</span></h1>;
+function Title({ a, b, icon: Icon }: { a: string; b: string; icon?: LucideIcon }) {
+  return (
+    <div className="flex flex-col items-center">
+      <div className="flex items-center gap-4">
+        {Icon && <Icon className="h-16 w-16 shrink-0 text-orange-500" strokeWidth={1.7} />}
+        <h1 className={`${Icon ? "text-left" : "text-center"} text-[2.6rem] font-black italic leading-[1.05] tracking-tight`}>{a}<br /><span className="bg-gradient-to-r from-orange-400 to-amber-400 bg-clip-text pr-2 text-transparent">{b}</span></h1>
+      </div>
+      <Swoosh />
+    </div>
+  );
 }
 
-function Back({ onClick }: { onClick: () => void }) {
-  return <button onClick={onClick} className="mb-2 self-start text-lg text-[#ffffffaa] active:scale-95">← Voltar</button>;
+function Swoosh() {
+  return <svg viewBox="0 0 300 14" className="mx-auto mt-1 h-3 w-64" aria-hidden><path d="M5,11 Q150,-2 295,9" stroke="#f97316" strokeWidth="4" fill="none" strokeLinecap="round" /></svg>;
 }
+
+/** Topo das telas internas: voltar, logo, sair e "Olá, Nome". */
+function TopBar({ onBack, onExit, name }: { onBack?: () => void; onExit?: () => void; name?: string }) {
+  const btn = "flex h-16 items-center justify-center gap-2 rounded-2xl bg-[#00000080] ring-2 ring-orange-500 shadow-[0_0_18px_rgba(249,115,22,0.3)] active:scale-95";
+  return (
+    <header className="relative z-10 px-8 pt-5">
+      <div className="flex items-center justify-between">
+        {onBack ? <button onClick={onBack} aria-label="Voltar" className={`${btn} w-16`}><ArrowLeft className="h-8 w-8" /></button> : <span className="w-16" />}
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src="/logo.png" alt="Seu Elizes" className="h-24 w-auto drop-shadow-[0_0_20px_rgba(249,115,22,0.35)]" />
+        {onExit ? <button onClick={onExit} className={`${btn} px-5 text-lg font-semibold`}><LogOut className="h-6 w-6" /> Sair</button> : <span className="w-16" />}
+      </div>
+      {name && (
+        <div className="mx-auto mt-3 flex w-fit items-center gap-3 rounded-full bg-[#ffffff12] px-8 py-2 text-xl ring-1 ring-[#ffffff26]">
+          <User className="h-6 w-6 fill-orange-500 text-orange-500" /> Olá, <b>{name}</b>
+        </div>
+      )}
+    </header>
+  );
+}
+
+/** Círculo verde com brilho, para sucesso. */
+function SuccessMark() {
+  return (
+    <div className="relative mx-auto flex h-44 w-44 items-center justify-center">
+      <div className="absolute inset-0 rounded-full bg-green-500/25 blur-2xl" />
+      <div className="relative flex h-40 w-40 items-center justify-center rounded-full bg-gradient-to-b from-green-400 to-green-600 ring-4 ring-green-300/70 shadow-[0_0_50px_rgba(34,197,94,0.6)]">
+        <svg viewBox="0 0 24 24" className="h-24 w-24" aria-hidden><path d="M5 12.5l4.5 4.5L19 7.5" stroke="#fff" strokeWidth="3.2" fill="none" strokeLinecap="round" strokeLinejoin="round" /></svg>
+      </div>
+    </div>
+  );
+}
+
+function InfoRow({ icon: Icon, children }: { icon: LucideIcon; children: React.ReactNode }) {
+  return <div className="flex items-center gap-5 rounded-3xl bg-gradient-to-b from-[#1f1f24] to-[#121215] px-6 py-4 text-2xl ring-1 ring-orange-500/50"><Icon className="h-10 w-10 shrink-0 text-orange-500" />{children}</div>;
+}
+
 
 /** Barra fixa de confirmação no rodapé. */
 function BottomBar({ label, extra, onClick, disabled }: { label: string; extra?: string; onClick: () => void; disabled?: boolean }) {
@@ -124,8 +168,12 @@ export function Kiosk({ paired, unitName, hours }: { paired: boolean; unitName: 
   const go = (sc: Screen) => { setError(null); setScreen(sc); };
 
   const openBooking = () => start(async () => handle(await catalogAction(), (c) => { setCatalog(c); setPro(undefined); setServiceIds([]); go({ s: "pro" }); }));
-  const afterLookup = (intent: Intent) => intent === "book" ? openBooking() : go({ s: intent === "pay" ? "invoices" : "appts" });
-  const lookup = (intent: Intent) => start(async () => handle(await lookupAction(phone), (d) => { setClient(d); afterLookup(intent); }));
+  const afterLookup = (intent: Intent, c: Lookup | null = client) => {
+    if (intent === "book") return openBooking();
+    if (intent === "pay") return go(c && c.invoices.length === 1 ? { s: "method", invoice: c.invoices[0]! } : { s: "invoices" });
+    go({ s: "appts" });
+  };
+  const lookup = (intent: Intent) => start(async () => handle(await lookupAction(phone), (d) => { setClient(d); afterLookup(intent, d); }));
   const refreshClient = async () => { const r = await lookupAction(phone); if (r.ok) setClient(r.data); };
   const choose = (intent: Intent) => (client ? afterLookup(intent) : go({ s: "phone", intent }));
 
@@ -176,22 +224,23 @@ export function Kiosk({ paired, unitName, hours }: { paired: boolean; unitName: 
     }));
   };
 
+  const payBusy = screen.s === "paying" && (["CRIADO", "AGUARDANDO"].includes(screen.view.status) || screen.view.invoiceStatus === "FECHANDO");
+  const backTo: Screen | null = (() => {
+    switch (screen.s) {
+      case "appts": case "pro": case "invoices": case "done": return { s: "home" };
+      case "services": return { s: "pro" };
+      case "datetime": return { s: "services" };
+      case "method": return client && client.invoices.length > 1 ? { s: "invoices" } : { s: "home" };
+      default: return null;
+    }
+  })();
+
   return (
     <div className="relative flex min-h-dvh flex-col overflow-hidden bg-[#0b0b0d] bg-[radial-gradient(ellipse_at_top,#3a1a06_0%,#0b0b0d_60%)] text-[#ffffff] select-none">
       {(screen.s === "home" || screen.s === "phone") && <Corners />}
-      {screen.s !== "home" && screen.s !== "pair" && screen.s !== "phone" && <header className="relative z-10 flex items-center justify-between border-b border-[#f9731640] px-8 py-3">
-        <div className="flex items-center gap-4">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src="/logo.png" alt="Seu Elizes" className="h-14 w-14 rounded-2xl object-cover" />
-          <div>
-            {first ? <div className="text-xl font-bold">Olá, <span className={ACCENT}>{first}</span></div> : <div className="text-2xl font-bold tracking-tight">Seu Elizes</div>}
-            <div className="text-sm text-[#ffffff99]">{unit ?? "Autoatendimento"}</div>
-          </div>
-        </div>
-        {screen.s !== "paying" && (
-          <button onClick={reset} className="rounded-2xl border border-[#f9731666] px-6 py-3 text-lg">Sair ⎋</button>
-        )}
-      </header>}
+      {screen.s !== "home" && screen.s !== "pair" && screen.s !== "phone" && (
+        <TopBar name={first} onBack={backTo ? () => go(backTo) : undefined} onExit={screen.s === "paying" && payBusy ? undefined : reset} />
+      )}
 
       <main className="relative z-10 mx-auto flex w-full max-w-3xl flex-1 flex-col gap-5 px-8 pt-6">
         {error && <div className="rounded-2xl border border-[#f8717166] bg-[#ef444426] px-5 py-4 text-lg text-[#fecaca]">{error}</div>}
@@ -242,8 +291,7 @@ export function Kiosk({ paired, unitName, hours }: { paired: boolean; unitName: 
 
         {screen.s === "appts" && client && (
           <div className="space-y-4 pb-8">
-            <Back onClick={() => go({ s: "home" })} />
-            <Title a="Meus" b="horários" />
+            <Title a="Meus" b="horários" icon={CalendarDays} />
             {!client.appointments.length && <p className="text-lg text-[#ffffff99]">Não encontramos agendamentos nos próximos 30 dias para este celular.</p>}
             {client.appointments.map((a: Appt) => (
               <div key={a.code} className={`rounded-3xl p-5 ${a.today ? "bg-orange-500/10 ring-1 ring-orange-400/40" : "bg-gradient-to-b from-[#1f1f24] to-[#121215] ring-1 ring-[#f9731640]"}`}>
@@ -257,7 +305,12 @@ export function Kiosk({ paired, unitName, hours }: { paired: boolean; unitName: 
                 </div>
                 <div className="mt-4 flex flex-wrap gap-3">
                   {a.today && !a.checkedIn && (
-                    <Big disabled={pending} onClick={() => start(async () => handle(await checkInAction(phone, a.code), (d) => { void refreshClient(); go({ s: "done", title: "Check-in feito!", text: d.message, tone: "ok" }); }))} className="bg-emerald-600 text-xl font-bold">
+                    <Big disabled={pending} onClick={() => start(async () => handle(await checkInAction(phone, a.code), (d) => {
+                      void refreshClient();
+                      const ph = catalog?.professionals.find((p) => a.professional && p.name.toLowerCase().startsWith(a.professional.toLowerCase().split(" ")[0]!))?.photoUrl ?? null;
+                      go({ s: "done", title: "Check-in feito!", text: d.message, tone: "ok", checkin: { pro: a.professional || null, photo: ph, time: a.time } });
+                      if (!catalog) void catalogAction().then((r) => { if (r.ok) setCatalog(r.data); });
+                    }))} className="bg-emerald-600 text-xl font-bold">
                       Fazer check-in
                     </Big>
                   )}
@@ -276,11 +329,10 @@ export function Kiosk({ paired, unitName, hours }: { paired: boolean; unitName: 
 
         {screen.s === "pro" && catalog && (
           <>
-            <Back onClick={() => go({ s: "home" })} />
-            <Title a="Selecionar" b="Profissional" />
-            <div className="grid grid-cols-2 gap-4 pb-4 sm:grid-cols-3">
-              <ProCard selected={pro === null} name="Sem preferência" onClick={() => setPro(null)} />
+            <Title a="Selecionar" b="Profissional" icon={Scissors} />
+            <div className="grid grid-cols-2 gap-5 pb-4">
               {catalog.professionals.map((p) => <ProCard key={p.id} selected={pro?.id === p.id} name={p.name} photo={p.photoUrl} onClick={() => setPro(p)} />)}
+              <ProCard selected={pro === null} name="Sem preferência" onClick={() => setPro(null)} />
             </div>
             {!catalog.professionals.length && <p className="text-lg text-[#ffffff99]">Nenhum profissional sincronizado com o AppBarber. Fale com a recepção.</p>}
             <BottomBar label="CONFIRMAR" disabled={pro === undefined} onClick={() => { setServiceIds((ids) => ids.filter((id) => !pro || !pro.serviceIds.length || pro.serviceIds.includes(id))); go({ s: "services" }); }} />
@@ -289,7 +341,6 @@ export function Kiosk({ paired, unitName, hours }: { paired: boolean; unitName: 
 
         {screen.s === "services" && (
           <>
-            <Back onClick={() => go({ s: "pro" })} />
             <Title a="Selecionar" b="serviços" />
             <p className="-mt-3 text-lg text-[#ffffff99]">{pro ? `com ${pro.name}` : "Sem preferência de profissional"} · pode marcar mais de um</p>
             <div className="space-y-3 pb-4">
@@ -314,7 +365,6 @@ export function Kiosk({ paired, unitName, hours }: { paired: boolean; unitName: 
 
         {screen.s === "datetime" && catalog && client && (
           <>
-            <Back onClick={() => go({ s: "services" })} />
             <Title a="Selecionar" b="data e hora" />
             <p className="-mt-3 text-lg text-[#ffffff99]">{chosen.map((s) => s.name).join(" + ")} · {totalMin} min{pro ? ` · ${pro.name}` : ""}</p>
             <div className="flex gap-3 overflow-x-auto pb-1">
@@ -365,8 +415,7 @@ export function Kiosk({ paired, unitName, hours }: { paired: boolean; unitName: 
 
         {screen.s === "invoices" && client && (
           <div className="space-y-4 pb-8">
-            <Back onClick={() => go({ s: "home" })} />
-            <Title a="Realizar" b="pagamento" />
+            <Title a="Pagar" b="comanda" icon={CreditCard} />
             {!client.invoices.length && <p className="text-lg text-[#ffffff99]">Nenhuma comanda aberta para este celular. Se acabou de ser atendido, aguarde a recepção lançar e tente de novo.</p>}
             {client.invoices.map((inv) => (
               <div key={inv.code} className="rounded-3xl bg-gradient-to-b from-[#1f1f24] to-[#121215] ring-1 ring-[#f9731640] p-5">
@@ -381,34 +430,70 @@ export function Kiosk({ paired, unitName, hours }: { paired: boolean; unitName: 
         )}
 
         {screen.s === "method" && (
-          <div className="space-y-4 pb-8">
-            <Back onClick={() => go({ s: "invoices" })} />
-            <Title a="Forma de" b="pagamento" />
-            <p className="text-xl text-[#ffffffcc]">Total: <b className="text-emerald-300">{brl(screen.invoice.totalCents)}</b></p>
-            <div className="grid gap-4">
+          <div className="flex flex-col gap-6 pb-8">
+            <Title a="Pagar" b="comanda" icon={CreditCard} />
+            <div className="rounded-t-3xl bg-[#f4f4f5] px-6 pb-8 pt-5 text-[#18181b] [clip-path:polygon(0_0,100%_0,100%_100%,97.5%_calc(100%-10px),95%_100%,92.5%_calc(100%-10px),90%_100%,87.5%_calc(100%-10px),85%_100%,82.5%_calc(100%-10px),80%_100%,77.5%_calc(100%-10px),75%_100%,72.5%_calc(100%-10px),70%_100%,67.5%_calc(100%-10px),65%_100%,62.5%_calc(100%-10px),60%_100%,57.5%_calc(100%-10px),55%_100%,52.5%_calc(100%-10px),50%_100%,47.5%_calc(100%-10px),45%_100%,42.5%_calc(100%-10px),40%_100%,37.5%_calc(100%-10px),35%_100%,32.5%_calc(100%-10px),30%_100%,27.5%_calc(100%-10px),25%_100%,22.5%_calc(100%-10px),20%_100%,17.5%_calc(100%-10px),15%_100%,12.5%_calc(100%-10px),10%_100%,7.5%_calc(100%-10px),5%_100%,2.5%_calc(100%-10px),0_100%)]">
+              <ul className="divide-y divide-dashed divide-[#a1a1aa]">
+                {screen.invoice.items.map((i, k) => (
+                  <li key={k} className="flex items-center justify-between gap-4 py-3 text-2xl font-semibold">
+                    <span className="flex items-center gap-4"><Scissors className="h-8 w-8 shrink-0" />{i.quantity > 1 ? `${i.quantity}× ` : ""}{i.description}</span>
+                    <span className="shrink-0 font-bold">{brl(i.valueCents)}</span>
+                  </li>
+                ))}
+              </ul>
+              <div className="mt-3 flex items-center justify-center gap-6 rounded-2xl bg-gradient-to-b from-orange-500 to-orange-600 py-4 text-[#ffffff] shadow-lg">
+                <span className="text-3xl font-bold">Total:</span><span className="h-12 w-px bg-[#ffffff80]" /><span className="text-5xl font-black">{brl(screen.invoice.totalCents)}</span>
+              </div>
+            </div>
+            <p className="text-center text-2xl font-bold">Escolha a forma de pagamento</p>
+            <div className="grid grid-cols-3 gap-4">
               {METHODS.map((m) => (
-                <Big key={m.id} disabled={pending} className={`bg-gradient-to-r ${m.color}`}
+                <button key={m.id} type="button" disabled={pending}
+                  className={`flex flex-col items-center justify-center gap-3 rounded-3xl py-7 text-3xl font-black active:scale-95 disabled:opacity-50 ${m.tile}`}
                   onClick={() => start(async () => handle(await startPaymentAction(phone, screen.invoice.code, m.id), (d) => go({ s: "paying", paymentId: d.paymentId, view: { status: "AGUARDANDO", invoiceStatus: "PENDENTE", amountCents: d.amountCents, method: d.method, message: m.id === "PIX" ? "Leia o QR Code Pix na tela da maquininha." : "Siga as instruções na maquininha." } })))}>
-                  <div className="text-2xl font-bold">{m.label}</div>
-                  <div className="text-[#ffffffcc]">{m.hint}</div>
-                </Big>
+                  <m.icon className={`h-14 w-14 ${m.iconColor}`} strokeWidth={1.8} />
+                  {m.short}
+                </button>
               ))}
             </div>
-            {pending && <p className="text-lg text-[#ffffff99]">Enviando para a maquininha…</p>}
+            <div className="flex items-center gap-4 text-xl font-semibold">
+              <Pos className="h-12 w-12 text-orange-500" />
+              <span>{pending ? "Enviando para a maquininha…" : <>Pague na maquininha<br />ao lado</>}</span>
+              <svg viewBox="0 0 160 60" className="ml-auto h-14 w-40" aria-hidden><path d="M5,15 C60,55 110,50 150,30" stroke="#f97316" strokeWidth="6" fill="none" strokeLinecap="round" /><path d="M135,18 L152,30 L136,44" stroke="#f97316" strokeWidth="6" fill="none" strokeLinecap="round" strokeLinejoin="round" /></svg>
+            </div>
           </div>
         )}
 
         {screen.s === "paying" && <div className="my-auto"><Paying screen={screen} onCancel={() => start(async () => handle(await cancelPaymentAction(screen.paymentId), (v) => setScreen({ ...screen, view: v })))} onFinish={() => { void refreshClient(); go({ s: "invoices" }); }} onHome={reset} pending={pending} /></div>}
 
         {screen.s === "done" && (
-          <div className="my-auto space-y-6 text-center">
-            <div className={`mx-auto flex h-24 w-24 items-center justify-center rounded-full text-5xl ${screen.tone === "ok" ? "bg-emerald-500/20 text-emerald-300" : "bg-amber-500/20 text-amber-300"}`}>{screen.tone === "ok" ? "✓" : "!"}</div>
-            <h1 className="text-4xl font-bold">{screen.title}</h1>
-            <p className="text-xl text-[#ffffffcc]">{screen.text}</p>
-            <div className="flex justify-center gap-4">
-              <Big onClick={() => go({ s: "home" })} className="bg-[#ffffff14] text-xl">Fazer outra coisa</Big>
-              <Big onClick={reset} className="bg-gradient-to-r from-orange-500 to-amber-500 text-xl font-bold">Concluir</Big>
-            </div>
+          <div className="my-auto flex flex-col gap-6 pb-8 text-center">
+            {screen.tone === "ok" ? <SuccessMark /> : <AlertTriangle className="mx-auto h-28 w-28 text-amber-400" />}
+            <h1 className="text-5xl font-black italic leading-tight">
+              {screen.title.split(" ").slice(0, -1).join(" ")} <span className="bg-gradient-to-r from-orange-400 to-amber-400 bg-clip-text pr-2 text-transparent">{screen.title.split(" ").slice(-1)}</span>
+            </h1>
+            <Swoosh />
+            {screen.checkin ? (
+              <div className="space-y-4 text-left">
+                <div className="flex items-center gap-5 rounded-3xl bg-gradient-to-b from-[#1f1f24] to-[#121215] p-4 ring-1 ring-orange-500/50">
+                  <div className="flex h-36 w-36 shrink-0 items-center justify-center overflow-hidden rounded-2xl bg-[#ffffff12] ring-2 ring-orange-500">
+                    {screen.checkin.photo
+                      // eslint-disable-next-line @next/next/no-img-element
+                      ? <img src={screen.checkin.photo} alt="" className="h-full w-full object-cover" referrerPolicy="no-referrer" />
+                      : <span className="text-5xl font-bold text-orange-300">{screen.checkin.pro ? initials(screen.checkin.pro) : <User className="h-16 w-16" />}</span>}
+                  </div>
+                  <div className="text-2xl leading-snug">
+                    {screen.checkin.pro && <div className="text-4xl font-black italic">{screen.checkin.pro}</div>}
+                    sua chegada foi marcada na agenda.
+                  </div>
+                </div>
+                <InfoRow icon={CalendarDays}>Hoje às <b className="text-3xl italic text-orange-400">{screen.checkin.time}</b></InfoRow>
+                <InfoRow icon={Clock}>Aguarde ser chamado.</InfoRow>
+              </div>
+            ) : (
+              <p className="rounded-3xl bg-gradient-to-b from-[#1f1f24] to-[#121215] px-6 py-5 text-2xl ring-1 ring-orange-500/50">{screen.text}</p>
+            )}
+            <BigOrange onClick={reset}>CONCLUIR</BigOrange>
           </div>
         )}
       </main>
@@ -472,18 +557,28 @@ function ProCard({ name, photo, selected, onClick }: { name: string; photo?: str
   const none = name === "Sem preferência";
   return (
     <button type="button" onClick={onClick}
-      className={`overflow-hidden rounded-3xl bg-gradient-to-b from-[#1f1f24] to-[#121215] ring-1 ring-[#f9731640] text-center transition active:scale-[0.97] ${selected ? "ring-4 ring-orange-400" : "ring-1 ring-[#ffffff14]"}`}>
-      <div className="flex aspect-[4/5] items-center justify-center bg-gradient-to-b from-[#ffffff14] to-[#ffffff05]">
-        {photo ? (
-          // eslint-disable-next-line @next/next/no-img-element
-          <img src={photo} alt={name} className="h-full w-full object-cover" referrerPolicy="no-referrer" />
-        ) : none ? (
-          <span className="text-6xl text-[#ffffff88]">👤</span>
-        ) : (
-          <span className="flex h-24 w-24 items-center justify-center rounded-full bg-orange-500/25 text-4xl font-bold text-orange-200">{initials(name)}</span>
-        )}
+      className={`relative aspect-[5/4] overflow-hidden rounded-3xl bg-gradient-to-b from-[#2a2a30] to-[#121215] text-center transition active:scale-[0.97] ${selected ? "ring-4 ring-orange-500 shadow-[0_0_34px_rgba(249,115,22,0.6)]" : "ring-2 ring-[#ffffff26]"}`}>
+      {photo ? (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img src={photo} alt={name} className="absolute inset-0 h-full w-full object-cover" referrerPolicy="no-referrer" />
+      ) : (
+        <div className="absolute inset-0 flex items-center justify-center pb-10">
+          {none ? <User className="h-24 w-24 fill-[#a1a1aa] text-[#a1a1aa]" /> : <span className="flex h-24 w-24 items-center justify-center rounded-full bg-orange-500/25 text-4xl font-bold text-orange-200">{initials(name)}</span>}
+        </div>
+      )}
+      <div className={`absolute inset-x-0 bottom-0 px-3 pb-3 pt-10 ${photo ? "bg-gradient-to-t from-[#000000e6] to-transparent" : ""}`}>
+        <div className="truncate text-2xl font-bold leading-tight">{name}</div>
       </div>
-      <div className={`truncate px-3 py-3 text-lg font-semibold ${selected ? "text-orange-300" : ""}`}>{name}</div>
+      {selected && <CheckCircle2 className="absolute right-3 top-3 h-12 w-12 fill-orange-500 text-[#ffffff]" />}
+    </button>
+  );
+}
+
+function BigOrange({ children, onClick, disabled }: { children: React.ReactNode; onClick: () => void; disabled?: boolean }) {
+  return (
+    <button type="button" onClick={onClick} disabled={disabled}
+      className="flex w-full items-center justify-center gap-3 rounded-[28px] bg-gradient-to-b from-orange-400 to-orange-600 py-5 text-3xl font-black tracking-wide shadow-[0_0_40px_rgba(249,115,22,0.5)] ring-1 ring-orange-300/60 active:scale-[0.99] disabled:opacity-40 disabled:shadow-none">
+      {children} <ChevronRight className="h-9 w-9" strokeWidth={3} />
     </button>
   );
 }
@@ -528,20 +623,46 @@ function Paying({ screen, onCancel, onFinish, onHome, pending }: { screen: Extra
   const v = screen.view;
   const waiting = ["CRIADO", "AGUARDANDO"].includes(v.status);
   const ok = v.status === "APROVADO";
+  const closed = ok && v.invoiceStatus === "FECHADA";
   const bad = ["FALHOU", "CANCELADO"].includes(v.status);
+  if (ok) {
+    return (
+      <div className="flex flex-col gap-6 pb-8 text-center">
+        <SuccessMark />
+        <h1 className="text-5xl font-black italic leading-tight">Pagamento<br /><span className="bg-gradient-to-r from-orange-400 to-amber-400 bg-clip-text pr-2 text-transparent">aprovado!</span></h1>
+        <Swoosh />
+        <div className="flex items-center gap-5 rounded-3xl bg-gradient-to-b from-[#1f1f24] to-[#121215] px-6 py-5 text-left ring-1 ring-orange-500/50">
+          <ReceiptText className="h-16 w-16 shrink-0 text-[#ffffff]" strokeWidth={1.5} />
+          <span className="h-16 w-px bg-orange-500/60" />
+          <span className="text-3xl font-bold leading-tight">
+            {closed ? <>Comanda fechada.<br />Obrigado!</> : v.invoiceStatus === "ERRO" ? <span className="text-2xl">{v.message}</span> : <>Fechando a comanda…<br /><span className="text-xl font-normal text-[#ffffffaa]">{v.message}</span></>}
+          </span>
+        </div>
+        <BigOrange onClick={onHome}>CONCLUIR</BigOrange>
+      </div>
+    );
+  }
   return (
-    <div className="space-y-6 text-center">
-      <div className={`mx-auto flex h-28 w-28 items-center justify-center rounded-full text-5xl ${ok ? "bg-emerald-500/20 text-emerald-300" : bad ? "bg-red-500/20 text-red-300" : waiting ? "animate-pulse bg-orange-500/20 text-orange-300" : "bg-amber-500/20 text-amber-300"}`}>
-        {ok ? "✓" : bad ? "✕" : waiting ? "⌁" : "!"}
+    <div className="flex flex-col gap-6 pb-8 text-center">
+      <div className="flex items-center justify-center gap-4">
+        {bad ? <XCircle className="h-16 w-16 text-red-400" /> : <Pos className="h-16 w-16 text-orange-500" strokeWidth={1.7} />}
+        <h1 className="text-left text-[2.6rem] font-black italic leading-[1.05]">
+          {waiting ? <>Siga as instruções<br /><span className="bg-gradient-to-r from-orange-400 to-amber-400 bg-clip-text pr-2 text-transparent">na maquininha</span></> : bad ? <>Pagamento<br /><span className="text-red-400">{v.status === "CANCELADO" ? "cancelado" : "não aprovado"}</span></> : <>Pagamento<br /><span className="text-amber-400">em verificação</span></>}
+        </h1>
       </div>
-      <div className="text-5xl font-bold">{brl(v.amountCents)}</div>
-      <p className="text-2xl">{v.message}</p>
-      {waiting && <p className="text-lg text-[#ffffff99]">{v.method === "PIX" ? "A maquininha mostra o QR Code. Pague pelo app do seu banco." : "Aproxime ou insira o cartão na maquininha."} A cobrança expira em 5 minutos.</p>}
-      <div className="flex justify-center gap-4">
-        {waiting && <Big disabled={pending} onClick={onCancel} className="border border-[#ffffff33] bg-transparent text-xl">Cancelar cobrança</Big>}
-        {ok && <Big onClick={onHome} className="bg-gradient-to-r from-emerald-600 to-teal-600 text-xl font-bold">Concluir</Big>}
-        {!waiting && !ok && <Big onClick={onFinish} className="bg-[#ffffff14] text-xl">Voltar</Big>}
+      <Swoosh />
+      <div className="relative mx-auto flex h-72 w-72 items-center justify-center">
+        <div className={`absolute inset-0 rounded-full ring-[6px] ${bad ? "ring-red-500/60" : "ring-orange-500 shadow-[0_0_50px_rgba(249,115,22,0.55)]"} ${waiting ? "animate-pulse" : ""}`} />
+        <div className="flex h-52 w-36 flex-col items-center gap-3 rounded-3xl bg-gradient-to-b from-[#2a2a30] to-[#0f0f12] p-3 ring-2 ring-orange-500/70">
+          <div className="flex h-20 w-full items-center justify-center rounded-xl bg-blue-900"><Wifi className="h-10 w-10 rotate-90 text-[#ffffff]" /></div>
+          <div className="grid grid-cols-3 gap-1.5">{Array.from({ length: 9 }).map((_, i) => <span key={i} className="h-4 w-6 rounded bg-[#3f3f46]" />)}</div>
+          <div className="flex gap-1.5"><span className="h-4 w-6 rounded bg-red-500" /><span className="h-4 w-6 rounded bg-yellow-400" /><span className="h-4 w-6 rounded bg-green-500" /></div>
+        </div>
       </div>
+      <div className="mx-auto w-full max-w-md rounded-[28px] bg-[#00000080] py-4 text-5xl font-black ring-2 ring-orange-500 shadow-[0_0_28px_rgba(249,115,22,0.35)]">{brl(v.amountCents)}</div>
+      <p className="text-xl text-[#ffffffcc]">{waiting ? (v.method === "PIX" ? "A maquininha mostra o QR Code. Pague pelo app do seu banco." : "Aproxime ou insira o cartão na maquininha.") : v.message}</p>
+      {waiting && <button type="button" disabled={pending} onClick={onCancel} className="mx-auto text-2xl font-semibold underline underline-offset-4 disabled:opacity-40">Cancelar</button>}
+      {!waiting && <BigOrange onClick={onFinish}>VOLTAR</BigOrange>}
     </div>
   );
 }
