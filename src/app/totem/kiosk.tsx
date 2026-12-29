@@ -206,7 +206,7 @@ export function Kiosk({ paired, unitName, hours }: { paired: boolean; unitName: 
   // Instalável como app (PWA): o service worker não guarda cache, só habilita a instalação.
   useEffect(() => { navigator.serviceWorker?.register("/totem-sw.js", { scope: "/" }).catch(() => undefined); }, []);
 
-  const openBooking = () => start(async () => handle(await catalogAction(), (c) => { setCatalog(c); setPro(undefined); setServiceIds([]); go({ s: "pro" }); }));
+  const openBooking = () => start(async () => handle(await catalogAction(), (c) => { setCatalog(c); setPro(undefined); setServiceIds([]); go({ s: "services" }); }));
   const afterLookup = (intent: Intent, c: Lookup | null = client) => {
     if (intent === "book") return openBooking();
     if (intent === "pay") return go(c && c.invoices.length === 1 ? { s: "method", invoice: c.invoices[0]! } : { s: "invoices" });
@@ -216,9 +216,9 @@ export function Kiosk({ paired, unitName, hours }: { paired: boolean; unitName: 
   const refreshClient = async () => { const r = await lookupAction(phone); if (r.ok) setClient(r.data); };
   const choose = (intent: Intent) => (client ? afterLookup(intent) : go({ s: "phone", intent }));
 
-  const loadDay = (d: string, ids: string[] = serviceIds, keep?: string) => {
+  const loadDay = (d: string, ids: string[] = serviceIds, keep?: string, proId: string | null = pro?.id ?? null) => {
     setDay(d); setSlots(null); if (!keep) setPick(null);
-    start(async () => handle(await slotsAction(ids, d, pro?.id ?? null), (rows) => {
+    start(async () => handle(await slotsAction(ids, d, proId), (rows) => {
       setSlots(rows);
       const times = rows.flatMap((r) => r.slots.map((x) => x.time));
       if (keep) {
@@ -278,9 +278,9 @@ export function Kiosk({ paired, unitName, hours }: { paired: boolean; unitName: 
   const payBusy = screen.s === "paying" && (["CRIADO", "AGUARDANDO"].includes(screen.view.status) || screen.view.invoiceStatus === "FECHANDO");
   const backTo: Screen | null = (() => {
     switch (screen.s) {
-      case "appts": case "pro": case "invoices": case "done": return { s: "home" };
-      case "services": return { s: "pro" };
-      case "datetime": return { s: "services" };
+      case "appts": case "services": case "invoices": case "done": return { s: "home" };
+      case "pro": return { s: "services" };
+      case "datetime": return { s: "pro" };
       case "method": return client && client.invoices.length > 1 ? { s: "invoices" } : { s: "home" };
       default: return null;
     }
@@ -386,42 +386,43 @@ export function Kiosk({ paired, unitName, hours }: { paired: boolean; unitName: 
           </div>
         )}
 
-        {screen.s === "pro" && catalog && (
+        {screen.s === "services" && catalog && (
           <>
-            <Title a="Selecionar" b="Profissional" icon={Scissors} />
-            <div className="grid grid-cols-2 gap-5 pb-4">
-              {catalog.professionals.map((p) => <ProCard key={p.id} selected={pro?.id === p.id} name={p.name} photo={p.photoUrl} onClick={() => setPro(p)} />)}
-              <ProCard selected={pro === null} name="Sem preferência" onClick={() => setPro(null)} />
+            <Title a="Selecionar" b="serviço" />
+            <p className="-mt-3 text-lg text-[#ffffff99]">Toque no serviço · dá para adicionar outro na hora de escolher o horário</p>
+            <div className="space-y-3 pb-6">
+              {catalog.services.map((s) => (
+                <button key={s.id} type="button" onClick={() => { setServiceIds([s.id]); setPro(undefined); setPick(null); go({ s: "pro" }); }}
+                  className="flex w-full items-center justify-between gap-4 rounded-3xl bg-gradient-to-b from-[#1f1f24] to-[#121215] px-6 py-4 text-left ring-1 ring-[#f9731640] active:scale-[0.99] active:ring-2 active:ring-orange-400">
+                  <SvcIcon name={s.name} img={s.imageUrl} size="h-14 w-14" />
+                  <div className="flex-1">
+                    <div className="text-xl font-semibold">{s.name}</div>
+                    <div className="text-[#ffffff99]">{s.durationMin} min{s.priceCents > 0 ? ` · ${brl(s.priceCents)}` : ""}</div>
+                  </div>
+                  <ChevronRight className="h-8 w-8 shrink-0 text-orange-400" />
+                </button>
+              ))}
+              {!catalog.services.length && <p className="text-lg text-[#ffffff99]">Nenhum serviço disponível para agendar no tablet. Fale com a recepção.</p>}
             </div>
-            {!catalog.professionals.length && <p className="text-lg text-[#ffffff99]">Nenhum profissional sincronizado com o AppBarber. Fale com a recepção.</p>}
-            <BottomBar label="CONFIRMAR" disabled={pro === undefined} onClick={() => { setServiceIds((ids) => ids.filter((id) => !pro || !pro.serviceIds.length || pro.serviceIds.includes(id))); go({ s: "services" }); }} />
           </>
         )}
 
-        {screen.s === "services" && (
+        {screen.s === "pro" && catalog && (() => {
+          // Só quem faz o serviço escolhido. Tocou no profissional → vai direto para os horários.
+          const pros = catalog.professionals.filter((p) => !p.serviceIds.length || serviceIds.every((id) => p.serviceIds.includes(id)));
+          const pickPro = (p: typeof pros[number] | null) => { setPro(p); go({ s: "datetime" }); loadDay(catalog.days[0]!, serviceIds, undefined, p?.id ?? null); };
+          return (
           <>
-            <Title a="Selecionar" b="serviços" />
-            <p className="-mt-3 text-lg text-[#ffffff99]">{pro ? `com ${pro.name}` : "Sem preferência de profissional"} · pode marcar mais de um</p>
-            <div className="space-y-3 pb-4">
-              {services.map((s) => {
-                const on = serviceIds.includes(s.id);
-                return (
-                  <button key={s.id} type="button" onClick={() => setServiceIds((ids) => on ? ids.filter((x) => x !== s.id) : ids.length >= 5 ? ids : [...ids, s.id])}
-                    className={`flex w-full items-center justify-between gap-4 rounded-3xl px-6 py-4 text-left active:scale-[0.99] ${on ? "bg-orange-500/15 ring-2 ring-orange-400" : "bg-gradient-to-b from-[#1f1f24] to-[#121215] ring-1 ring-[#f9731640]"}`}>
-                    <SvcIcon name={s.name} img={s.imageUrl} size="h-14 w-14" />
-                    <div className="flex-1">
-                      <div className="text-xl font-semibold">{s.name}</div>
-                      <div className="text-[#ffffff99]">{s.durationMin} min{s.priceCents > 0 ? ` · ${brl(s.priceCents)}` : ""}</div>
-                    </div>
-                    <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border-2 text-xl font-bold ${on ? "border-orange-400 bg-orange-500 text-[#ffffff]" : "border-[#ffffff55]"}`}>{on ? "✓" : ""}</span>
-                  </button>
-                );
-              })}
-              {!services.length && <p className="text-lg text-[#ffffff99]">Nenhum serviço disponível para agendar no tablet. Fale com a recepção.</p>}
+            <Title a="Selecionar" b="Profissional" icon={Scissors} />
+            <p className="-mt-3 text-lg text-[#ffffff99]">{chosen.map((x) => x.name).join(" + ")} · toque no profissional</p>
+            <div className="grid grid-cols-2 gap-5 pb-6">
+              {pros.map((p) => <ProCard key={p.id} selected={false} name={p.name} photo={p.photoUrl} onClick={() => pickPro(p)} />)}
+              <ProCard selected={false} name="Sem preferência" onClick={() => pickPro(null)} />
             </div>
-            <BottomBar label="CONFIRMAR" extra={brl(totalCents)} disabled={!serviceIds.length} onClick={() => { go({ s: "datetime" }); loadDay(catalog!.days[0]!); }} />
+            {!pros.length && <p className="text-lg text-[#ffffff99]">Nenhum profissional com horário livre hoje para este serviço. Toque em “Sem preferência” para ver os próximos dias.</p>}
           </>
-        )}
+          );
+        })()}
 
         {screen.s === "datetime" && catalog && client && (() => {
           const cur = ymd(day ?? catalog.days[0]!);
