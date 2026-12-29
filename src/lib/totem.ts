@@ -117,13 +117,14 @@ export function groupAppointments(rows: AbHistory[], phone: string, today: strin
 /** Só comandas ABERTAS e com valor; os itens ficam para o cliente conferir. */
 export function openInvoices(rows: AbInvoiceSummary[]): KioskInvoice[] {
   return rows
-    .filter((r) => String(r.invoice_status ?? "").toUpperCase() === "ABERTA")
-    .map((r) => ({
-      code: String(r.invoice_code),
-      date: r.invoice_date ?? "",
-      totalCents: moneyToCents(r.total_value) ?? 0,
-      items: (r.items ?? []).map((i) => ({ description: String(i.item_description ?? "Item"), quantity: Number(i.item_quantity ?? 1) || 1, valueCents: moneyToCents(i.item_value) })),
-    }))
+    // "ABERTA" na documentação; aceita também "Aberto" / "Em aberto".
+    .filter((r) => /ABERT/.test(String(r.invoice_status ?? "").toUpperCase()))
+    .map((r) => {
+      const items = (r.items ?? []).map((i) => ({ description: String(i.item_description ?? "Item"), quantity: Number(i.item_quantity ?? 1) || 1, valueCents: moneyToCents(i.item_value) }));
+      // Sem total no resumo: soma os itens (o valor cobrado é sempre conferido de novo na comanda antes de cobrar).
+      const fromItems = items.reduce((a, i) => a + (i.valueCents ?? 0) * i.quantity, 0);
+      return { code: String(r.invoice_code), date: r.invoice_date ?? "", totalCents: moneyToCents(r.total_value) || fromItems, items };
+    })
     .filter((r) => r.totalCents > 0);
 }
 
@@ -150,6 +151,8 @@ export async function lookupClient(device: TotemDeviceCtx, rawPhone: string) {
     comFinal: appts.filter((r) => phoneWithoutDdi(r.client_phone ?? "").slice(-4) === phone.slice(-4)).length,
     semTelefone: appts.filter((r) => !r.client_phone).length,
     datas: appts.length ? [appts[0]?.scheduling_start?.slice(0, 10), appts[appts.length - 1]?.scheduling_start?.slice(0, 10)] : [],
+    comandas: invoices.length, situacoes: [...new Set(invoices.map((i) => String(i.invoice_status ?? "?")))],
+    comandasAbertas: openInvoices(invoices).length, abertasSemValor: invoices.filter((i) => /ABERT/i.test(String(i.invoice_status ?? "")) && !(moneyToCents(i.total_value) ?? 0)).length,
   }));
   const marks = list.length
     ? await prisma.totemRequest.findMany({ where: { unitId: unit.id, appointmentCode: { in: list.map((a) => a.code) } }, select: { appointmentCode: true, kind: true } })
