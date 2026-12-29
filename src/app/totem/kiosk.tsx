@@ -1,6 +1,6 @@
 "use client";
 import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
-import { CalendarCheck, Scissors, CreditCard, Pointer, MapPin, Clock, ArrowLeft, Smartphone, Trash2, Delete, ChevronRight, Lock, LogOut, User, CheckCircle2, ReceiptText, CalendarDays, Smartphone as Pos, ScanLine, Wifi, XCircle, AlertTriangle, type LucideIcon } from "lucide-react";
+import { Scissors, CreditCard, Pointer, MapPin, Clock, ArrowLeft, Smartphone, Trash2, Delete, ChevronRight, Lock, LogOut, User, CheckCircle2, ReceiptText, CalendarDays, Smartphone as Pos, XCircle, AlertTriangle, type LucideIcon } from "lucide-react";
 import {
   pairAction, lookupAction, checkInAction, cancelRequestAction, startPaymentAction, paymentStatusAction, cancelPaymentAction,
   catalogAction, slotsAction, bookAction, type KioskResult,
@@ -36,16 +36,28 @@ const fmtPhone = (p: string) => {
   if (d.length <= 7) return `(${d.slice(0, 2)}) ${d.slice(2)}`;
   return `(${d.slice(0, 2)}) ${d.slice(2, 7)}-${d.slice(7)}`;
 };
-const initials = (n: string) => n.replace(/[^\p{L}\s]/gu, "").split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]!.toUpperCase()).join("");
+/** Ícone do serviço pelo nome (imagens em /public/totem). */
+const serviceIcon = (name: string) => {
+  const n = name.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+  if (/barba|bigode/.test(n)) return "/totem/svc-barba.webp";
+  if (/sobrancelha/.test(n)) return "/totem/svc-sobrancelha.webp";
+  if (/navalha|pezinho|acabamento|contorno|risco/.test(n)) return "/totem/svc-navalha.webp";
+  if (/lav|hidrat|selag|relax|progress|botox|tratamento|luzes|platin|pigment|tint/.test(n)) return "/totem/svc-lavagem.webp";
+  return "/totem/svc-corte.webp";
+};
+const SvcIcon = ({ name, size = "h-12 w-12" }: { name: string; size?: string }) => (
+  // eslint-disable-next-line @next/next/no-img-element
+  <img src={serviceIcon(name)} alt="" className={`${size} shrink-0 rounded-xl`} />
+);
 const PERIODS = [
   { id: "manha", label: "Manhã", test: (t: string) => t < "12:00" },
   { id: "tarde", label: "Tarde", test: (t: string) => t >= "12:00" && t < "18:00" },
   { id: "noite", label: "Noite", test: (t: string) => t >= "18:00" },
 ] as const;
-const METHODS: { id: Method; short: string; icon: LucideIcon; iconColor: string; tile: string }[] = [
-  { id: "PIX", short: "PIX", icon: ScanLine, iconColor: "text-teal-300", tile: "bg-teal-950/60 ring-4 ring-teal-400 shadow-[0_0_30px_rgba(45,212,191,0.45)]" },
-  { id: "CREDITO", short: "Crédito", icon: CreditCard, iconColor: "text-sky-400", tile: "bg-blue-950/60 ring-4 ring-blue-500 shadow-[0_0_30px_rgba(59,130,246,0.5)]" },
-  { id: "DEBITO", short: "Débito", icon: Wifi, iconColor: "text-violet-300", tile: "bg-violet-950/60 ring-4 ring-violet-500 shadow-[0_0_30px_rgba(139,92,246,0.5)]" },
+const METHODS: { id: Method; short: string; img: string; imgClass: string; tile: string }[] = [
+  { id: "PIX", short: "PIX", img: "/totem/pix.webp", imgClass: "", tile: "bg-teal-950/60 ring-4 ring-teal-400 shadow-[0_0_30px_rgba(45,212,191,0.45)]" },
+  { id: "CREDITO", short: "Crédito", img: "/totem/cartao.webp", imgClass: "[filter:hue-rotate(-55deg)_saturate(1.3)]", tile: "bg-blue-950/60 ring-4 ring-blue-500 shadow-[0_0_30px_rgba(59,130,246,0.5)]" },
+  { id: "DEBITO", short: "Débito", img: "/totem/cartao.webp", imgClass: "", tile: "bg-violet-950/60 ring-4 ring-violet-500 shadow-[0_0_30px_rgba(139,92,246,0.5)]" },
 ];
 const IDLE_MS = 90_000;
 
@@ -115,7 +127,7 @@ function InfoRow({ icon: Icon, children }: { icon: LucideIcon; children: React.R
 /** Barra fixa de confirmação no rodapé. */
 function BottomBar({ label, extra, onClick, disabled }: { label: string; extra?: string; onClick: () => void; disabled?: boolean }) {
   return (
-    <div className="sticky bottom-0 -mx-8 mt-auto bg-gradient-to-t from-[#0b0b0d] via-[#0b0b0dee] to-transparent px-8 pb-6 pt-6">
+    <div className="sticky bottom-0 mt-auto pb-6 pt-6">
       <button type="button" onClick={onClick} disabled={disabled}
         className="flex w-full items-center justify-center gap-6 rounded-[28px] bg-gradient-to-b from-orange-400 to-orange-600 px-6 py-5 text-2xl font-black italic tracking-wide text-[#ffffff] shadow-[0_0_36px_rgba(249,115,22,0.5)] ring-1 ring-orange-300/60 active:scale-[0.99] disabled:opacity-40 disabled:shadow-none">
         <span>{label}</span>{extra && <span className="rounded-2xl bg-[#00000033] px-4 py-1">{extra}</span>}
@@ -236,8 +248,7 @@ export function Kiosk({ paired, unitName, hours }: { paired: boolean; unitName: 
   })();
 
   return (
-    <div className="relative flex min-h-dvh flex-col overflow-hidden bg-[#0b0b0d] bg-[radial-gradient(ellipse_at_top,#3a1a06_0%,#0b0b0d_60%)] text-[#ffffff] select-none">
-      {(screen.s === "home" || screen.s === "phone") && <Corners />}
+    <div className="relative flex min-h-dvh flex-col overflow-hidden bg-[#0b0b0d] bg-[url(/totem/bg.webp)] bg-cover bg-top bg-no-repeat text-[#ffffff] select-none">
       {screen.s !== "home" && screen.s !== "pair" && screen.s !== "phone" && (
         <TopBar name={first} onBack={backTo ? () => go(backTo) : undefined} onExit={screen.s === "paying" && payBusy ? undefined : reset} />
       )}
@@ -256,9 +267,9 @@ export function Kiosk({ paired, unitName, hours }: { paired: boolean; unitName: 
             </h1>
             <div className="flex items-center gap-2 text-xl text-[#ffffffcc]"><Pointer className="h-7 w-7 text-orange-400" /> Toque para começar</div>
             <div className="grid w-full max-w-xl gap-5">
-              <HomeButton icon={CalendarCheck} a="Já tenho" b="agendamento" onClick={() => choose("appts")} />
-              <HomeButton icon={Scissors} a="Agendar" b="horário" primary disabled={pending} onClick={() => choose("book")} />
-              <HomeButton icon={CreditCard} a="Pagar" b="comanda" onClick={() => choose("pay")} />
+              <HomeButton img="/totem/agenda.webp" a="Já tenho" b="agendamento" onClick={() => choose("appts")} />
+              <HomeButton img="/totem/tesoura.webp" a="Agendar" b="horário" primary disabled={pending} onClick={() => choose("book")} />
+              <HomeButton img="/totem/comanda.webp" a="Pagar" b="comanda" onClick={() => choose("pay")} />
             </div>
           </div>
         )}
@@ -349,7 +360,8 @@ export function Kiosk({ paired, unitName, hours }: { paired: boolean; unitName: 
                 return (
                   <button key={s.id} type="button" onClick={() => setServiceIds((ids) => on ? ids.filter((x) => x !== s.id) : ids.length >= 5 ? ids : [...ids, s.id])}
                     className={`flex w-full items-center justify-between gap-4 rounded-3xl px-6 py-4 text-left active:scale-[0.99] ${on ? "bg-orange-500/15 ring-2 ring-orange-400" : "bg-gradient-to-b from-[#1f1f24] to-[#121215] ring-1 ring-[#f9731640]"}`}>
-                    <div>
+                    <SvcIcon name={s.name} size="h-14 w-14" />
+                    <div className="flex-1">
                       <div className="text-xl font-semibold">{s.name}</div>
                       <div className="text-[#ffffff99]">{s.durationMin} min{s.priceCents > 0 ? ` · ${brl(s.priceCents)}` : ""}</div>
                     </div>
@@ -436,7 +448,7 @@ export function Kiosk({ paired, unitName, hours }: { paired: boolean; unitName: 
               <ul className="divide-y divide-dashed divide-[#a1a1aa]">
                 {screen.invoice.items.map((i, k) => (
                   <li key={k} className="flex items-center justify-between gap-4 py-3 text-2xl font-semibold">
-                    <span className="flex items-center gap-4"><Scissors className="h-8 w-8 shrink-0" />{i.quantity > 1 ? `${i.quantity}× ` : ""}{i.description}</span>
+                    <span className="flex items-center gap-4"><SvcIcon name={i.description} />{i.quantity > 1 ? `${i.quantity}× ` : ""}{i.description}</span>
                     <span className="shrink-0 font-bold">{brl(i.valueCents)}</span>
                   </li>
                 ))}
@@ -451,13 +463,15 @@ export function Kiosk({ paired, unitName, hours }: { paired: boolean; unitName: 
                 <button key={m.id} type="button" disabled={pending}
                   className={`flex flex-col items-center justify-center gap-3 rounded-3xl py-7 text-3xl font-black active:scale-95 disabled:opacity-50 ${m.tile}`}
                   onClick={() => start(async () => handle(await startPaymentAction(phone, screen.invoice.code, m.id), (d) => go({ s: "paying", paymentId: d.paymentId, view: { status: "AGUARDANDO", invoiceStatus: "PENDENTE", amountCents: d.amountCents, method: d.method, message: m.id === "PIX" ? "Leia o QR Code Pix na tela da maquininha." : "Siga as instruções na maquininha." } })))}>
-                  <m.icon className={`h-14 w-14 ${m.iconColor}`} strokeWidth={1.8} />
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src={m.img} alt="" className={`h-20 w-20 object-contain ${m.imgClass}`} />
                   {m.short}
                 </button>
               ))}
             </div>
             <div className="flex items-center gap-4 text-xl font-semibold">
-              <Pos className="h-12 w-12 text-orange-500" />
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src="/totem/maquininha.webp" alt="" className="h-20 w-auto" />
               <span>{pending ? "Enviando para a maquininha…" : <>Pague na maquininha<br />ao lado</>}</span>
               <svg viewBox="0 0 160 60" className="ml-auto h-14 w-40" aria-hidden><path d="M5,15 C60,55 110,50 150,30" stroke="#f97316" strokeWidth="6" fill="none" strokeLinecap="round" /><path d="M135,18 L152,30 L136,44" stroke="#f97316" strokeWidth="6" fill="none" strokeLinecap="round" strokeLinejoin="round" /></svg>
             </div>
@@ -480,7 +494,8 @@ export function Kiosk({ paired, unitName, hours }: { paired: boolean; unitName: 
                     {screen.checkin.photo
                       // eslint-disable-next-line @next/next/no-img-element
                       ? <img src={screen.checkin.photo} alt="" className="h-full w-full object-cover" referrerPolicy="no-referrer" />
-                      : <span className="text-5xl font-bold text-orange-300">{screen.checkin.pro ? initials(screen.checkin.pro) : <User className="h-16 w-16" />}</span>}
+                      : // eslint-disable-next-line @next/next/no-img-element
+                        <img src="/totem/barbeiro.webp" alt="" className="h-full w-full object-cover" />}
                   </div>
                   <div className="text-2xl leading-snug">
                     {screen.checkin.pro && <div className="text-4xl font-black italic">{screen.checkin.pro}</div>}
@@ -502,30 +517,19 @@ export function Kiosk({ paired, unitName, hours }: { paired: boolean; unitName: 
   );
 }
 
-function HomeButton({ icon: Icon, a, b, primary, onClick, disabled }: { icon: LucideIcon; a: string; b: string; primary?: boolean; onClick: () => void; disabled?: boolean }) {
+function HomeButton({ img, a, b, primary, onClick, disabled }: { img: string; a: string; b: string; primary?: boolean; onClick: () => void; disabled?: boolean }) {
   return (
     <button type="button" onClick={onClick} disabled={disabled}
       className={`flex items-center gap-5 rounded-[28px] px-6 py-5 text-left text-[#ffffff] transition active:scale-[0.98] disabled:opacity-60 ${primary
         ? "bg-gradient-to-b from-orange-400 to-orange-600 shadow-[0_0_44px_rgba(249,115,22,0.55)] ring-1 ring-orange-300/70"
         : "bg-gradient-to-b from-[#27272c] to-[#111114] shadow-[0_0_26px_rgba(249,115,22,0.18)] ring-1 ring-orange-500/50"}`}>
-      <span className={`flex h-20 w-20 shrink-0 items-center justify-center rounded-2xl ${primary ? "" : "bg-[#00000059] ring-1 ring-orange-500/40"}`}>
-        <Icon className={`h-11 w-11 ${primary ? "text-[#ffffff]" : "text-orange-400"}`} strokeWidth={1.8} />
+      <span className={`flex h-24 w-24 shrink-0 items-center justify-center rounded-2xl ${primary ? "bg-[#00000040]" : "bg-[#00000059] ring-1 ring-orange-500/40"}`}>
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src={img} alt="" className={`h-[4.5rem] w-[4.5rem] object-contain ${primary ? "brightness-0 invert" : ""}`} />
       </span>
       <span className="h-16 w-px bg-[#ffffff4d]" />
       <span className="text-[2rem] font-extrabold leading-[1.1]">{a}<br />{b}</span>
     </button>
-  );
-}
-
-/** Faixas laranja diagonais nos cantos de cima. */
-function Corners() {
-  return (
-    <>
-      <div className="pointer-events-none absolute left-0 top-0 h-32 w-32 bg-gradient-to-br from-orange-500 to-transparent opacity-80 [clip-path:polygon(0_0,55%_0,0_55%)]" />
-      <div className="pointer-events-none absolute left-0 top-0 h-32 w-32 bg-orange-500/60 [clip-path:polygon(68%_0,78%_0,0_78%,0_68%)]" />
-      <div className="pointer-events-none absolute right-0 top-0 h-32 w-32 bg-gradient-to-bl from-orange-500 to-transparent opacity-80 [clip-path:polygon(45%_0,100%_0,100%_55%)]" />
-      <div className="pointer-events-none absolute right-0 top-0 h-32 w-32 bg-orange-500/60 [clip-path:polygon(22%_0,32%_0,100%_68%,100%_78%)]" />
-    </>
   );
 }
 
@@ -562,11 +566,10 @@ function ProCard({ name, photo, selected, onClick }: { name: string; photo?: str
         // eslint-disable-next-line @next/next/no-img-element
         <img src={photo} alt={name} className="absolute inset-0 h-full w-full object-cover" referrerPolicy="no-referrer" />
       ) : (
-        <div className="absolute inset-0 flex items-center justify-center pb-10">
-          {none ? <User className="h-24 w-24 fill-[#a1a1aa] text-[#a1a1aa]" /> : <span className="flex h-24 w-24 items-center justify-center rounded-full bg-orange-500/25 text-4xl font-bold text-orange-200">{initials(name)}</span>}
-        </div>
+        // eslint-disable-next-line @next/next/no-img-element
+        <img src="/totem/barbeiro.webp" alt="" className={`absolute inset-0 h-full w-full object-cover object-top ${none ? "opacity-60 grayscale" : ""}`} />
       )}
-      <div className={`absolute inset-x-0 bottom-0 px-3 pb-3 pt-10 ${photo ? "bg-gradient-to-t from-[#000000e6] to-transparent" : ""}`}>
+      <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-[#000000e6] to-transparent px-3 pb-3 pt-10">
         <div className="truncate text-2xl font-bold leading-tight">{name}</div>
       </div>
       {selected && <CheckCircle2 className="absolute right-3 top-3 h-12 w-12 fill-orange-500 text-[#ffffff]" />}
@@ -651,13 +654,10 @@ function Paying({ screen, onCancel, onFinish, onHome, pending }: { screen: Extra
         </h1>
       </div>
       <Swoosh />
-      <div className="relative mx-auto flex h-72 w-72 items-center justify-center">
-        <div className={`absolute inset-0 rounded-full ring-[6px] ${bad ? "ring-red-500/60" : "ring-orange-500 shadow-[0_0_50px_rgba(249,115,22,0.55)]"} ${waiting ? "animate-pulse" : ""}`} />
-        <div className="flex h-52 w-36 flex-col items-center gap-3 rounded-3xl bg-gradient-to-b from-[#2a2a30] to-[#0f0f12] p-3 ring-2 ring-orange-500/70">
-          <div className="flex h-20 w-full items-center justify-center rounded-xl bg-blue-900"><Wifi className="h-10 w-10 rotate-90 text-[#ffffff]" /></div>
-          <div className="grid grid-cols-3 gap-1.5">{Array.from({ length: 9 }).map((_, i) => <span key={i} className="h-4 w-6 rounded bg-[#3f3f46]" />)}</div>
-          <div className="flex gap-1.5"><span className="h-4 w-6 rounded bg-red-500" /><span className="h-4 w-6 rounded bg-yellow-400" /><span className="h-4 w-6 rounded bg-green-500" /></div>
-        </div>
+      <div className="relative mx-auto flex h-80 w-80 items-center justify-center">
+        <div className={`absolute inset-4 rounded-full ring-[6px] ${bad ? "ring-red-500/60" : "ring-orange-500 shadow-[0_0_50px_rgba(249,115,22,0.55)]"} ${waiting ? "animate-pulse" : ""}`} />
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src="/totem/maquininha.webp" alt="Maquininha" className={`relative w-80 drop-shadow-[0_12px_30px_rgba(0,0,0,0.7)] ${bad ? "grayscale" : ""}`} />
       </div>
       <div className="mx-auto w-full max-w-md rounded-[28px] bg-[#00000080] py-4 text-5xl font-black ring-2 ring-orange-500 shadow-[0_0_28px_rgba(249,115,22,0.35)]">{brl(v.amountCents)}</div>
       <p className="text-xl text-[#ffffffcc]">{waiting ? (v.method === "PIX" ? "A maquininha mostra o QR Code. Pague pelo app do seu banco." : "Aproxime ou insira o cartão na maquininha.") : v.message}</p>
