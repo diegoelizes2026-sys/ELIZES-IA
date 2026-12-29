@@ -16,6 +16,7 @@ const ITEMS: (NavItem & { perm: Permission })[] = [
   { group: "Barbearia", href: "/servicos", label: "Serviços", icon: "Scissors", perm: "services.manage" },
   { group: "Barbearia", href: "/financeiro", label: "Financeiro", icon: "Wallet", perm: "finance.view" },
   { group: "Barbearia", href: "/relatorios", label: "Relatórios", icon: "FileBarChart", perm: "reports.view" },
+  { group: "Barbearia", href: "/autoatendimento", label: "Totem (tablet)", icon: "Tablet", perm: "integrations.manage" },
   { group: "Barbearia", href: "/unidades", label: "Unidades", icon: "Building2", perm: "units.manage" },
   { group: "IA e WhatsApp", href: "/agentes", label: "Agentes de IA", icon: "Bot", perm: "agents.manage" },
   { group: "IA e WhatsApp", href: "/agentes/parametros", label: "Parâmetros da IA", icon: "SlidersHorizontal", perm: "agents.manage" },

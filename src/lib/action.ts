@@ -13,7 +13,7 @@ export async function run(fn: () => Promise<string | void>, revalidate: string |
     if (e instanceof ZodError) return { ok: false, message: e.issues.map((i) => i.message).join(" ") };
     const err = e as Error & { digest?: string };
     if (err.digest?.startsWith("NEXT_REDIRECT")) throw e;
-    const known = ["BookingError", "ForbiddenError", "CampaignError", "WhatsAppError", "AppBarberUnavailableError", "Error"];
+    const known = ["BookingError", "ForbiddenError", "CampaignError", "WhatsAppError", "AppBarberUnavailableError", "TotemError", "MercadoPagoError", "Error"];
     if (process.env.NODE_ENV !== "production" || known.includes(err.name)) {
       if (err.name === "PrismaClientKnownRequestError") return { ok: false, message: "Registro duplicado ou inválido." };
       return { ok: false, message: err.message };

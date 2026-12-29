@@ -32,6 +32,7 @@ enum AppointmentSource {
   APPBARBER
   IMPORTACAO
   API
+  TOTEM
 }
 
 enum AgendaSource {
@@ -108,6 +109,7 @@ enum Provider {
   APPBARBER
   CLAUDE
   OPENAI
+  MERCADOPAGO
 }
 
 enum JobStatus {
@@ -170,6 +172,9 @@ model Unit {
   campaigns     Campaign[]
   automations   Automation[]
   userUnits     UserUnit[]
+  totemDevices  TotemDevice[]
+  totemPayments TotemPayment[]
+  totemRequests TotemRequest[]
   numbers       WhatsAppNumber[]
   agents        Agent[]
   quickReplies  QuickReply[]
@@ -839,4 +844,75 @@ model ApiKey {
   lastUsedAt     DateTime?    @db.Timestamptz
   revokedAt      DateTime?    @db.Timestamptz
   createdAt      DateTime     @default(now()) @db.Timestamptz
+}
+
+/// Tablet de autoatendimento de uma unidade. O tablet guarda só um cookie; aqui fica o hash.
+model TotemDevice {
+  id               String    @id @default(uuid()) @db.Uuid
+  organizationId   String    @db.Uuid
+  unitId           String    @db.Uuid
+  unit             Unit      @relation(fields: [unitId], references: [id])
+  name             String
+  tokenHash        String?   @unique
+  pairingCodeHash  String?   @unique
+  pairingExpiresAt DateTime? @db.Timestamptz
+  active           Boolean   @default(true)
+  lastSeenAt       DateTime? @db.Timestamptz
+  createdById      String?   @db.Uuid
+  createdAt        DateTime  @default(now()) @db.Timestamptz
+  payments         TotemPayment[]
+  requests         TotemRequest[]
+}
+
+/// Cobrança feita no totem (maquininha Point do Mercado Pago) para fechar uma comanda do AppBarber.
+model TotemPayment {
+  id                String    @id @default(uuid()) @db.Uuid
+  organizationId    String    @db.Uuid
+  unitId            String    @db.Uuid
+  unit              Unit      @relation(fields: [unitId], references: [id])
+  deviceId          String?   @db.Uuid
+  device            TotemDevice? @relation(fields: [deviceId], references: [id])
+  invoiceCode       String
+  clientName        String?
+  amountCents       Int
+  method            String    // PIX | CREDITO | DEBITO
+  terminalId        String
+  externalReference String    @unique
+  idempotencyKey    String    @unique
+  mpOrderId         String?   @unique
+  mpStatus          String?
+  mpStatusDetail    String?
+  mpPaymentId       String?
+  status            String    @default("CRIADO") // CRIADO | AGUARDANDO | APROVADO | FALHOU | CANCELADO | VERIFICAR
+  invoiceStatus     String    @default("PENDENTE") // PENDENTE | FECHANDO | FECHADA | ERRO
+  invoiceError      String?
+  createdAt         DateTime  @default(now()) @db.Timestamptz
+  updatedAt         DateTime  @updatedAt @db.Timestamptz
+
+  @@index([unitId, createdAt])
+  @@index([invoiceCode])
+}
+
+/// Pedidos feitos no totem que a recepção precisa ver (cancelamento) e registro de check-in.
+model TotemRequest {
+  id              String    @id @default(uuid()) @db.Uuid
+  organizationId  String    @db.Uuid
+  unitId          String    @db.Uuid
+  unit            Unit      @relation(fields: [unitId], references: [id])
+  deviceId        String?   @db.Uuid
+  device          TotemDevice? @relation(fields: [deviceId], references: [id])
+  kind            String    // CANCELAMENTO | CHECKIN
+  appointmentCode String
+  clientName      String?
+  clientPhone     String
+  scheduledFor    String?
+  professional    String?
+  service         String?
+  status          String    @default("PENDENTE") // PENDENTE | RESOLVIDO | FEITO
+  resolvedAt      DateTime? @db.Timestamptz
+  resolvedById    String?   @db.Uuid
+  createdAt       DateTime  @default(now()) @db.Timestamptz
+
+  @@index([unitId, status, createdAt])
+  @@index([appointmentCode, kind])
 }

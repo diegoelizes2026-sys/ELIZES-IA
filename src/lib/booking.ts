@@ -179,7 +179,7 @@ export async function createAppointment(input: CreateAppointmentInput) {
       ab = await appBarber.createAppointment({
         organizationId: unit.organizationId, unitId: unit.id, professionalAppbarberId: pro.appbarberId, serviceAppbarberId: service.appbarberId,
         durationMin: service.durationMin, localDateTime: `${local.dateStr} ${minToHHMM(local.minutes)}`, clientName: client.name, clientPhone: client.phone,
-        observation: input.notes ? `WhatsApp/SEU ELIZES IA: ${input.notes}` : undefined,
+        observation: input.notes ? `${input.source === "TOTEM" ? "Totem" : "WhatsApp/SEU ELIZES IA"}: ${input.notes}` : undefined,
       });
     } catch (e) {
       if (e instanceof AppBarberApiError) {

@@ -62,7 +62,7 @@ export const safeText = (s: string, max = 500) => s.replace(/[\u{10000}-\u{10FFF
 
 type Envelope<T> = { correlationId?: string; data?: T };
 
-async function call<T>(organizationId: string, path: string, opts: { method?: "GET" | "POST"; query?: Record<string, string | number | undefined>; body?: unknown } = {}): Promise<T> {
+async function call<T>(organizationId: string, path: string, opts: { method?: "GET" | "POST" | "PUT"; query?: Record<string, string | number | undefined>; body?: unknown } = {}): Promise<T> {
   const { config, secrets } = await load(organizationId);
   if (!secrets.apiKey) throw new AppBarberApiError("Chave da API do AppBarber não configurada (Integrações → AppBarber).", 0, "NOT_CONFIGURED");
 
@@ -182,7 +182,16 @@ type AbClient = {
   person_birth_date?: string | null;
   total_pages?: string | number;
 };
-type AbHistory = {
+type AbResult = { error?: number; error_code?: number | null; error_type?: string | null; result?: string | null };
+export type AbInvoiceItem = { invoice_item_code?: number; item_description?: string | null; item_quantity?: number | null; item_value?: number | string | null; item_type?: string | null };
+export type AbInvoiceSummary = { invoice_code?: number | string | null; invoice_date?: string | null; invoice_status?: string | null; total_value?: string | number | null; client_name?: string | null; client_phone?: string | null; error?: number; items?: AbInvoiceItem[] };
+export type AbInvoiceDetail = { invoice_code?: number | string | null; invoice_value?: number | string | null; invoice_payed_value?: number | string | null; person_name?: string | null; payment_type_code?: number | null; error?: number };
+/** "5585999998888" / "(85) 99999-8888" → "85999998888" (formato pedido pelo AppBarber, sem DDI). */
+export function phoneWithoutDdi(phone: string) {
+  const d = String(phone ?? "").replace(/\D/g, "");
+  return d.length > 11 && d.startsWith("55") ? d.slice(2) : d;
+}
+export type AbHistory = {
   appointment_code: number;
   invoice_code?: number | string | null;
   scheduling_status?: string;
@@ -566,6 +575,64 @@ export const appBarber = {
     }
     await logIntegration(p.organizationId, "APPBARBER", "info", "Agendamento criado no AppBarber", { codigo: String(code), unidade: unit.name, inicio: p.localDateTime });
     return { id: String(code), confirmationLink: data.confirmation_link ?? null };
+  },
+
+  /** Agendamentos da unidade num período (máx. 31 dias). status_type: 1 Agendado, 2 Realizado, 3 Cancelado, 4 Bloqueado, 5 Ausente. */
+  async appointmentsInRange(organizationId: string, unitId: string, startDate: string, endDate: string, statusType: 1 | 2 | 3 | 4 | 5 = 1): Promise<AbHistory[]> {
+    const unit = await unitWithCode(unitId);
+    return ((await call<AbHistory[]>(organizationId, "/v1/appointments/history", { query: { establishment_code: unit.appbarberCode, start_date: startDate, end_date: endDate, status_type: statusType } })) ?? [])
+      .filter((r) => r && r.appointment_code != null);
+  },
+
+  /** PUT /v1/appointments/{code}/status — 3 = "No local" (check-in). Só retorna se o AppBarber confirmar (error = 0). */
+  async setAppointmentStatus(organizationId: string, unitId: string, appointmentCode: string, statusType: 1 | 2 | 3) {
+    const unit = await unitWithCode(unitId);
+    if (!/^\d+$/.test(appointmentCode)) throw new AppBarberApiError("Código de agendamento inválido.", 0, "INVALID");
+    const data = await call<AbResult>(organizationId, `/v1/appointments/${appointmentCode}/status`, { method: "PUT", body: { establishment_code: unit.appbarberCode, status_type: statusType } });
+    if (!data || (data.error ?? 0) !== 0) throw new AppBarberApiError(`AppBarber não confirmou a mudança de status${data?.result ? `: ${data.result}` : ""}.`, 200, data?.error_code ?? undefined);
+    return data.result ?? "ok";
+  },
+
+  /** GET /v1/invoice/search — comandas do cliente pelo telefone (DDD + número, sem 55). */
+  async searchInvoices(organizationId: string, unitId: string, phone: string): Promise<AbInvoiceSummary[]> {
+    const unit = await unitWithCode(unitId);
+    const local = phoneWithoutDdi(phone);
+    if (local.length < 10) throw new AppBarberApiError("Telefone inválido.", 0, "INVALID");
+    return ((await call<AbInvoiceSummary[]>(organizationId, "/v1/invoice/search", { query: { establishment_code: unit.appbarberCode, customer_phone: local } })) ?? [])
+      .filter((r) => r && r.invoice_code != null && !r.error);
+  },
+
+  /** GET /v1/invoice/{code} — dados atuais da comanda (valor total e quanto já foi pago). */
+  async getInvoice(organizationId: string, unitId: string, invoiceCode: string): Promise<AbInvoiceDetail> {
+    const unit = await unitWithCode(unitId);
+    if (!/^\d+$/.test(invoiceCode)) throw new AppBarberApiError("Código de comanda inválido.", 0, "INVALID");
+    const data = await call<AbInvoiceDetail>(organizationId, `/v1/invoice/${invoiceCode}`, { query: { establishment_code: unit.appbarberCode } });
+    if (!data || data.invoice_code == null) throw new AppBarberApiError("Comanda não encontrada no AppBarber.", 404, "INVOICE_NOT_FOUND");
+    return data;
+  },
+
+  /** GET /v1/payment-types — formas de pagamento cadastradas no AppBarber (para mapear Pix/crédito/débito). */
+  async paymentTypes(organizationId: string, unitId: string): Promise<{ code: number; description: string; isCard: boolean }[]> {
+    const unit = await unitWithCode(unitId);
+    const rows = (await call<{ payment_type_code?: number; payment_type_description?: string; payment_is_card?: number; error?: number }[]>(organizationId, "/v1/payment-types", { query: { establishment_code: unit.appbarberCode } })) ?? [];
+    return rows.filter((r) => r.payment_type_code != null && !r.error).map((r) => ({ code: Number(r.payment_type_code), description: String(r.payment_type_description ?? r.payment_type_code), isCard: r.payment_is_card === 1 }));
+  },
+
+  /**
+   * PUT /v1/invoice/{code} — registra o pagamento e lança no caixa (insert_cash = 1).
+   * Chamar SOMENTE depois que o Mercado Pago confirmou o pagamento por consulta (GET).
+   */
+  async payInvoice(organizationId: string, unitId: string, invoiceCode: string, p: { valueCents: number; paymentTypeCode: number }) {
+    const unit = await unitWithCode(unitId);
+    if (!/^\d+$/.test(invoiceCode)) throw new AppBarberApiError("Código de comanda inválido.", 0, "INVALID");
+    if (!Number.isInteger(p.valueCents) || p.valueCents <= 0) throw new AppBarberApiError("Valor inválido.", 0, "INVALID");
+    const data = await call<AbResult>(organizationId, `/v1/invoice/${invoiceCode}`, {
+      method: "PUT",
+      body: { establishment_code: unit.appbarberCode, insert_cash: 1, payment_value: p.valueCents / 100, payment_type_code: p.paymentTypeCode, installment_quantity: 1, periodicity: 30 },
+    });
+    if (!data || (data.error ?? 0) !== 0) throw new AppBarberApiError(`AppBarber não confirmou o fechamento da comanda${data?.result ? `: ${data.result}` : ""}.`, 200, data?.error_code ?? undefined);
+    await logIntegration(organizationId, "APPBARBER", "info", "Comanda paga pelo totem", { comanda: invoiceCode, unidade: unit.name, valor: p.valueCents, forma: p.paymentTypeCode });
+    return data.result ?? "ok";
   },
 
   async cancelAppointment(_: { organizationId: string; unitId: string; appbarberId: string }): Promise<void> {

@@ -8,6 +8,14 @@ export function middleware(req: NextRequest) {
   if (pathname.startsWith("/api/") || pathname.startsWith("/_next") || ["/favicon.ico", "/logo.png", "/icon.png"].includes(pathname) || publicPages.includes(normalizedPath)) {
     return NextResponse.next();
   }
+  // Totem de autoatendimento: sem login; o próprio tablet se autentica pelo cookie do aparelho.
+  if (normalizedPath === "/totem") {
+    const r = NextResponse.next();
+    r.headers.set("X-Frame-Options", "DENY");
+    r.headers.set("X-Content-Type-Options", "nosniff");
+    r.headers.set("Referrer-Policy", "no-referrer");
+    return r;
+  }
   if (!req.cookies.get("se_session")) return NextResponse.redirect(new URL("/login", req.url));
   const res = NextResponse.next();
   res.headers.set("X-Frame-Options", "DENY");
