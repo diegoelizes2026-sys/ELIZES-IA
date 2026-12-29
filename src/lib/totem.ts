@@ -359,3 +359,52 @@ export async function retryCloseInvoice(paymentId: string) {
   await prisma.totemPayment.update({ where: { id: p.id }, data: { invoiceStatus: "PENDENTE" } });
   return describe(await closeInvoice(p.id));
 }
+
+// ───────────────────────── Agenda aberta ─────────────────────────
+
+const openCache = new Map<string, { at: number; codes: Set<string> }>();
+
+/**
+ * Barbeiros com agenda aberta: quem tem ao menos um horário livre no AppBarber nos dias informados.
+ * O AppBarber não tem um campo "agenda aberta"; usamos a mesma consulta de disponibilidade do app.
+ * Consulta poucos serviços que cobrem todos os barbeiros e para assim que todos aparecem.
+ * Retorna null se não deu para consultar (aí o totem mostra todos, para não travar o atendimento).
+ */
+export async function openAgendaProfessionals(
+  unit: { id: string; organizationId: string },
+  pros: { appbarberId: string; serviceAbIds: string[] }[],
+  days: string[],
+): Promise<Set<string> | null> {
+  const hit = openCache.get(unit.id);
+  if (hit && Date.now() - hit.at < 5 * 60000) return hit.codes;
+  const uncovered = new Set(pros.filter((p) => p.serviceAbIds.length).map((p) => p.appbarberId));
+  if (!uncovered.size) return null;
+  const chosen: string[] = [];
+  while (uncovered.size && chosen.length < 4) {
+    const count = new Map<string, number>();
+    for (const p of pros) if (uncovered.has(p.appbarberId)) for (const s of p.serviceAbIds) count.set(s, (count.get(s) ?? 0) + 1);
+    const best = [...count.entries()].sort((a, b) => b[1] - a[1])[0]?.[0];
+    if (!best) break;
+    chosen.push(best);
+    for (const p of pros) if (p.serviceAbIds.includes(best)) uncovered.delete(p.appbarberId);
+  }
+  const all = new Set(pros.map((p) => p.appbarberId));
+  const open = new Set<string>();
+  let ok = 0;
+  for (const day of days) {
+    const res = await Promise.allSettled(chosen.map((s) => appBarber.availability(unit.organizationId, { unitId: unit.id, serviceAppbarberId: s, dateStr: day })));
+    for (const r of res) {
+      if (r.status !== "fulfilled") continue;
+      ok++;
+      for (const e of r.value) if (e.slots.length) open.add(e.employeeCode);
+    }
+    if ([...all].every((c) => open.has(c))) break;
+  }
+  if (!ok) return null;
+  openCache.set(unit.id, { at: Date.now(), codes: open });
+  return open;
+}
+
+/** Só para testes. */
+export const _clearOpenAgendaCache = () => openCache.clear();
+

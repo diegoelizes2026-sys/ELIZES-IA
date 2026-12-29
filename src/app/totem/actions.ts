@@ -8,7 +8,7 @@ import { BookingError, createAppointment, listAppBarberSlots } from "@/lib/booki
 import { todayStr, addDaysStr } from "@/lib/time";
 import {
   TOTEM_COOKIE, TotemError, deviceFromToken, pairDevice, lookupClient, checkIn, requestCancellation,
-  startPayment, refreshPayment, cancelPayment, parseKioskPhone, firstName, type TotemDeviceCtx,
+  startPayment, refreshPayment, cancelPayment, parseKioskPhone, firstName, openAgendaProfessionals, type TotemDeviceCtx,
 } from "@/lib/totem";
 
 export type KioskResult<T> = { ok: true; data: T } | { ok: false; message: string; unpaired?: boolean };
@@ -75,13 +75,17 @@ export async function catalogAction() {
   return kiosk(async (d) => {
     const [services, pros] = await Promise.all([
       prisma.service.findMany({ where: { unitId: d.unitId, active: true, appbarberId: { not: null } }, orderBy: { name: "asc" }, select: { id: true, name: true, durationMin: true, priceCents: true, imageUrl: true } }),
-      prisma.professional.findMany({ where: { unitId: d.unitId, active: true, appbarberId: { not: null } }, orderBy: { name: "asc" }, select: { id: true, name: true, photoUrl: true, services: { select: { serviceId: true } } } }),
+      prisma.professional.findMany({ where: { unitId: d.unitId, active: true, appbarberId: { not: null } }, orderBy: { name: "asc" }, select: { id: true, name: true, photoUrl: true, appbarberId: true, services: { select: { serviceId: true, service: { select: { appbarberId: true } } } } } }),
     ]);
     const today = todayStr(d.unit.timezone);
+    const days = Array.from({ length: 7 }, (_, i) => addDaysStr(today, i));
+    // Só aparecem os barbeiros com agenda aberta (algum horário livre nos próximos 7 dias).
+    const open = await openAgendaProfessionals(d.unit, pros.map((p) => ({ appbarberId: p.appbarberId!, serviceAbIds: p.services.map((x) => x.service.appbarberId).filter((x): x is string => Boolean(x)) })), days);
+    const visible = open ? pros.filter((p) => open.has(p.appbarberId!)) : pros;
     return {
       services,
-      professionals: pros.map((p) => ({ id: p.id, name: p.name, photoUrl: p.photoUrl, serviceIds: p.services.map((x) => x.serviceId) })),
-      days: Array.from({ length: 7 }, (_, i) => addDaysStr(today, i)),
+      professionals: visible.map((p) => ({ id: p.id, name: p.name, photoUrl: p.photoUrl, serviceIds: p.services.map((x) => x.serviceId) })),
+      days,
     };
   });
 }

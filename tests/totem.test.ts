@@ -5,7 +5,7 @@ import { saveIntegration } from "@/lib/integrations";
 import { interpretOrder, type MpOrder } from "@/lib/mercadopago";
 import {
   samePhone, parseKioskPhone, groupAppointments, openInvoices, pairDevice, createPairingCode, deviceFromToken,
-  lookupClient, checkIn, requestCancellation, startPayment, refreshPayment, retryCloseInvoice,
+  lookupClient, checkIn, openAgendaProfessionals, _clearOpenAgendaCache, requestCancellation, startPayment, refreshPayment, retryCloseInvoice,
 } from "@/lib/totem";
 import { todayStr, addDaysStr } from "@/lib/time";
 import { fixture, resetDb } from "./helpers";
@@ -147,6 +147,27 @@ describe("totem com AppBarber e Mercado Pago", () => {
     const r = await lookupClient(f.ctx, PHONE);
     expect(r.appointments.map((a) => a.code)).toEqual(["8888"]);
     expect(r.appointments[0]).toMatchObject({ service: "[TESTE] Corte + [TESTE] Barba", professional: "[TESTE] Barbeiro 1", valueCents: 7000, today: false });
+  });
+
+  it("agenda aberta: só barbeiros com horário livre; para de consultar quando todos aparecem; falha mostra todos", async () => {
+    const f = await setup();
+    _clearOpenAgendaCache();
+    const days = ["2027-01-04", "2027-01-05", "2027-01-06"];
+    routes["/v1/availability"] = (c) => ab(c.query.get("start_date") === "2027-01-05"
+      ? [{ employee_code: 42, available: [{ scheduling_time: "10:00" }] }, { employee_code: 43, available: [] }]
+      : [{ employee_code: 42, available: [] }, { employee_code: 43, available: [] }])();
+    const pros = [{ appbarberId: "42", serviceAbIds: ["101"] }, { appbarberId: "43", serviceAbIds: ["101", "102"] }, { appbarberId: "44", serviceAbIds: ["102"] }];
+    const open = await openAgendaProfessionals(f.unit, pros, days);
+    expect([...open!]).toEqual(["42"]);
+    const asked = calls.filter((c) => c.path === "/v1/availability");
+    expect(new Set(asked.map((c) => c.query.get("service_code")))).toEqual(new Set(["101", "102"]));
+    expect(asked).toHaveLength(6); // 2 serviços × 3 dias (ninguém mais abriu)
+    // cache de 5 min
+    await openAgendaProfessionals(f.unit, pros, days);
+    expect(calls.filter((c) => c.path === "/v1/availability")).toHaveLength(6);
+    _clearOpenAgendaCache();
+    routes["/v1/availability"] = () => ({ status: 400, json: { message: "erro" } });
+    expect(await openAgendaProfessionals(f.unit, pros, days)).toBeNull();
   });
 
   it("check-in: status 3 no AppBarber uma única vez; agendamento de outro celular é recusado", async () => {
