@@ -1,6 +1,6 @@
 "use client";
 import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
-import { Scissors, CreditCard, Pointer, MapPin, Clock, ArrowLeft, Smartphone, Trash2, Delete, ChevronRight, Lock, LogOut, User, CheckCircle2, ReceiptText, CalendarDays, Smartphone as Pos, XCircle, AlertTriangle, type LucideIcon } from "lucide-react";
+import { Scissors, CreditCard, Pointer, MapPin, Clock, ArrowLeft, Smartphone, Trash2, Delete, ChevronRight, ChevronDown, Lock, LogOut, User, CheckCircle2, ReceiptText, CalendarDays, Smartphone as Pos, XCircle, AlertTriangle, type LucideIcon } from "lucide-react";
 import {
   pairAction, restoreAction, lookupAction, checkInAction, cancelRequestAction, startPaymentAction, paymentStatusAction, cancelPaymentAction,
   catalogAction, slotsAction, bookAction, type KioskResult,
@@ -203,6 +203,9 @@ export function Kiosk({ paired, unitName, hours }: { paired: boolean; unitName: 
   }
   const go = (sc: Screen) => { setError(null); setScreen(sc); };
 
+  // Instalável como app (PWA): o service worker não guarda cache, só habilita a instalação.
+  useEffect(() => { navigator.serviceWorker?.register("/totem-sw.js", { scope: "/" }).catch(() => undefined); }, []);
+
   const openBooking = () => start(async () => handle(await catalogAction(), (c) => { setCatalog(c); setPro(undefined); setServiceIds([]); go({ s: "pro" }); }));
   const afterLookup = (intent: Intent, c: Lookup | null = client) => {
     if (intent === "book") return openBooking();
@@ -303,10 +306,17 @@ export function Kiosk({ paired, unitName, hours }: { paired: boolean; unitName: 
             <h1 className="text-6xl font-black italic leading-[1.05] tracking-tight drop-shadow-[0_4px_16px_rgba(0,0,0,0.6)]">
               Seja muito<br /><span className="bg-gradient-to-r from-orange-400 to-amber-400 bg-clip-text pr-2 text-transparent">bem-vindo</span>
             </h1>
-            <div className="flex items-center gap-2 text-xl text-[#ffffffcc]"><Pointer className="h-7 w-7 text-orange-400" /> Toque para começar</div>
+            <div className="flex items-center gap-2 text-xl text-[#ffffffcc]">Toque para começar <ChevronDown className="totem-nudge h-8 w-8 text-orange-400" /></div>
             <div className="grid w-full max-w-xl gap-5">
               <HomeButton img="/totem/agenda.webp" a="Já tenho" b="agendamento" onClick={() => choose("appts")} />
-              <HomeButton img="/totem/tesoura.webp" a="Agendar" b="horário" primary disabled={pending} onClick={() => choose("book")} />
+              <div className="relative grid">
+                <HomeButton img="/totem/tesoura.webp" a="Agendar" b="horário" primary disabled={pending} onClick={() => choose("book")} />
+                {/* Mãozinha tocando no botão principal: mostra onde começar. */}
+                <span aria-hidden className="pointer-events-none absolute right-14 top-[45%]">
+                  <span className="totem-ripple absolute left-[7px] -top-[13px] h-10 w-10 rounded-full border-4 border-[#ffffff]" />
+                  <Pointer className="totem-tap relative h-16 w-16 fill-[#ffffff] text-[#1a1a1a] drop-shadow-[0_6px_10px_rgba(0,0,0,0.6)]" strokeWidth={1.6} />
+                </span>
+              </div>
               <HomeButton img="/totem/comanda.webp" a="Pagar" b="comanda" onClick={() => choose("pay")} />
             </div>
           </div>

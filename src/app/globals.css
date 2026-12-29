@@ -55,3 +55,12 @@ section.rounded-2xl { box-shadow: 0 1px 2px rgb(16 16 20 / 0.04); }
 .scroll-thin::-webkit-scrollbar { width: 6px; height: 6px; }
 .scroll-thin::-webkit-scrollbar-thumb { background: #d4d4da; border-radius: 6px; }
 .theme-dark .scroll-thin::-webkit-scrollbar-thumb { background: #45454c; }
+
+/* Totem: mãozinha tocando, onda do toque e seta "comece aqui". */
+@keyframes totem-tap { 0%, 100% { transform: translate(14px, 14px) scale(1); } 45% { transform: translate(0, 0) scale(1); } 55% { transform: translate(0, 0) scale(0.88); } 70% { transform: translate(0, 0) scale(1); } }
+@keyframes totem-ripple { 0%, 50% { transform: scale(0.3); opacity: 0; } 56% { opacity: 0.9; } 100% { transform: scale(2.4); opacity: 0; } }
+@keyframes totem-nudge { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(8px); } }
+.totem-tap { animation: totem-tap 1.6s ease-in-out infinite; transform-origin: 30% 10%; }
+.totem-ripple { animation: totem-ripple 1.6s ease-out infinite; }
+.totem-nudge { animation: totem-nudge 1s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) { .totem-tap, .totem-ripple, .totem-nudge { animation: none; } }
