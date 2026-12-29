@@ -139,6 +139,17 @@ async function call<T>(organizationId: string, path: string, opts: { method?: "G
     };
     throw err;
   }
+  // Diagnóstico (sem valores, só o formato) das consultas que o totem usa e que estão voltando vazias.
+  if (path === "/v1/invoice/search" || path === "/v1/appointments/history") {
+    const d = (json as { data?: unknown }).data;
+    console.info("[appbarber] formato", JSON.stringify({
+      path, status: res.status, via: bridgeBase ? "ponte" : "direto", chaves: Object.keys(json ?? {}).slice(0, 10), tipoData: Array.isArray(d) ? "lista" : typeof d,
+      itens: Array.isArray(d) ? d.length : undefined, camposItem: Array.isArray(d) && d[0] && typeof d[0] === "object" ? Object.keys(d[0]).slice(0, 20) : undefined,
+      erroItem: Array.isArray(d) && d[0] && typeof d[0] === "object" ? (d[0] as { error?: unknown; error_code?: unknown; result?: unknown }).error_code ?? null : undefined,
+      resultItem: Array.isArray(d) && d[0] && typeof d[0] === "object" ? String((d[0] as { result?: unknown }).result ?? "").slice(0, 80) : undefined,
+      tamanho: rawText.length, query: Object.keys(opts.query ?? {}),
+    }));
+  }
   return json.data as T;
 }
 

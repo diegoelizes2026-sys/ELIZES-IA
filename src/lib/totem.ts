@@ -136,7 +136,7 @@ export async function lookupClient(device: TotemDeviceCtx, rawPhone: string) {
   const [appts, invoices, local] = await Promise.all([
     appBarber.appointmentsInRange(unit.organizationId, unit.id, today, addDaysStr(today, 30), 1),
     appBarber.searchInvoices(unit.organizationId, unit.id, phone).catch((e) => {
-      if (e instanceof AppBarberApiError && e.status === 404) return [];
+      if (e instanceof AppBarberApiError && e.status === 404) { console.info("[totem] comandas 404", e.message.slice(0, 200)); return []; }
       throw e;
     }),
     prisma.client.findFirst({ where: { organizationId: unit.organizationId, OR: [{ phone: `55${phone}` }, { phone }] }, select: { name: true } }),
