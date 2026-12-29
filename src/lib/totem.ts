@@ -128,20 +128,51 @@ export function openInvoices(rows: AbInvoiceSummary[]): KioskInvoice[] {
     .filter((r) => r.totalCents > 0);
 }
 
+/**
+ * Comandas abertas do celular. Primeiro pela busca por telefone; se ela vier vazia (acontece no
+ * AppBarber), pelos números de comanda dos agendamentos de HOJE deste celular, conferindo cada
+ * comanda direto no AppBarber (valor total e quanto já foi pago).
+ */
+async function openInvoicesFor(unit: TotemDeviceCtx["unit"], phone: string, todayRows?: AbHistory[]): Promise<{ list: KioskInvoice[]; raw: AbInvoiceSummary[]; via: string }> {
+  const raw = await appBarber.searchInvoices(unit.organizationId, unit.id, phone).catch((e) => {
+    if (e instanceof AppBarberApiError && e.status === 404) return [] as AbInvoiceSummary[];
+    throw e;
+  });
+  const list = openInvoices(raw);
+  if (list.length) return { list, raw, via: "busca" };
+  const today = todayStr(unit.timezone);
+  const [y, m, d] = today.split("-");
+  const isToday = (r: AbHistory) => String(r.scheduling_start ?? "").startsWith(`${d}/${m}/${y}`);
+  const scheduled = todayRows ?? await appBarber.appointmentsInRange(unit.organizationId, unit.id, today, today, 1).catch(() => []);
+  const done = await appBarber.appointmentsInRange(unit.organizationId, unit.id, today, today, 2).catch(() => []);
+  const rows = [...scheduled, ...done].filter((r) => isToday(r) && samePhone(r.client_phone, phone));
+  const codes = [...new Set(rows.map((r) => String(r.invoice_code ?? "").replace(/\D/g, "")).filter((c) => c && Number(c) > 0))].slice(0, 3);
+  const found: KioskInvoice[] = [];
+  for (const code of codes) {
+    const det = await appBarber.getInvoice(unit.organizationId, unit.id, code).catch(() => null);
+    if (!det) continue;
+    const total = moneyToCents(det.invoice_value) ?? 0;
+    const paid = moneyToCents(det.invoice_payed_value) ?? 0;
+    if (total <= 0 || paid >= total) continue; // já paga
+    const items = rows.filter((r) => String(r.invoice_code ?? "").replace(/\D/g, "") === code)
+      .map((r) => ({ description: String(r.service_description ?? "Serviço"), quantity: 1, valueCents: moneyToCents(r.service_value) }));
+    found.push({ code, date: today.split("-").reverse().join("/"), totalCents: total, items });
+  }
+  return { list: found, raw, via: found.length ? "agendamentos" : `nada (${codes.length} comanda(s) nos agendamentos de hoje)` };
+}
+
 /** Consulta o cliente no AppBarber: agendamentos (hoje + 30 dias) e comandas abertas. Duas chamadas cobradas. */
 export async function lookupClient(device: TotemDeviceCtx, rawPhone: string) {
   const phone = parseKioskPhone(rawPhone);
   const unit = device.unit;
   const today = todayStr(unit.timezone);
-  const [appts, invoices, local] = await Promise.all([
+  const [appts, local] = await Promise.all([
     appBarber.appointmentsInRange(unit.organizationId, unit.id, today, addDaysStr(today, 30), 1),
-    appBarber.searchInvoices(unit.organizationId, unit.id, phone).catch((e) => {
-      if (e instanceof AppBarberApiError && e.status === 404) { console.info("[totem] comandas 404", e.message.slice(0, 200)); return []; }
-      throw e;
-    }),
     prisma.client.findFirst({ where: { organizationId: unit.organizationId, OR: [{ phone: `55${phone}` }, { phone }] }, select: { name: true } }),
   ]);
   const fromAb = groupAppointments(appts, phone, today);
+  const inv = await openInvoicesFor(unit, phone, appts);
+  const invoices = inv.raw;
   // Horários marcados por este sistema (totem/IA) com código do AppBarber: entram mesmo se o histórico do AppBarber não os devolver.
   const mine = await localAppointments(unit, phone, today);
   const list = [...fromAb, ...mine.filter((m) => !fromAb.some((a) => a.code === m.code))].sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time));
@@ -151,7 +182,7 @@ export async function lookupClient(device: TotemDeviceCtx, rawPhone: string) {
     comFinal: appts.filter((r) => phoneWithoutDdi(r.client_phone ?? "").slice(-4) === phone.slice(-4)).length,
     semTelefone: appts.filter((r) => !r.client_phone).length,
     datas: appts.length ? [appts[0]?.scheduling_start?.slice(0, 10), appts[appts.length - 1]?.scheduling_start?.slice(0, 10)] : [],
-    comandas: invoices.length, situacoes: [...new Set(invoices.map((i) => String(i.invoice_status ?? "?")))],
+    comandas: invoices.length, comandasVia: inv.via, situacoes: [...new Set(invoices.map((i) => String(i.invoice_status ?? "?")))],
     comandasAbertas: openInvoices(invoices).length, abertasSemValor: invoices.filter((i) => /ABERT/i.test(String(i.invoice_status ?? "")) && !(moneyToCents(i.total_value) ?? 0)).length,
   }));
   const marks = list.length
@@ -171,7 +202,7 @@ export async function lookupClient(device: TotemDeviceCtx, rawPhone: string) {
       checkedIn: marks.some((m) => m.appointmentCode === a.code && m.kind === "CHECKIN"),
       cancelRequested: marks.some((m) => m.appointmentCode === a.code && m.kind === "CANCELAMENTO"),
     })) as KioskAppointment[],
-    invoices: openInvoices(invoices),
+    invoices: inv.list,
   };
 }
 
@@ -251,7 +282,7 @@ export async function startPayment(device: TotemDeviceCtx, rawPhone: string, inv
   const paymentTypeCode = cfg.paymentTypes?.[method];
   if (!paymentTypeCode) throw new TotemError(`${METHOD_LABEL[method]} ainda não foi ligado à forma de pagamento do AppBarber. Pague na recepção.`);
 
-  const mine = openInvoices(await appBarber.searchInvoices(unit.organizationId, unit.id, phone)).find((i) => i.code === invoiceCode);
+  const mine = (await openInvoicesFor(unit, phone)).list.find((i) => i.code === invoiceCode);
   if (!mine) throw new TotemError("Comanda aberta não encontrada para este celular.");
   const detail = await appBarber.getInvoice(unit.organizationId, unit.id, invoiceCode);
   const total = moneyToCents(detail.invoice_value);

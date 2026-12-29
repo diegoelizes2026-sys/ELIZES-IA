@@ -170,6 +170,20 @@ describe("totem com AppBarber e Mercado Pago", () => {
     expect(await openAgendaProfessionals(f.unit, pros, days)).toBeNull();
   });
 
+  it("formato real do AppBarber: código em scheduling_code; comanda achada pelo agendamento de hoje se a busca vier vazia", async () => {
+    const f = await setup();
+    routes["/v1/appointments/history"] = (c) => ab(c.query.get("status_type") === "1" ? [
+      { scheduling_code: 9911, invoice_code: 9001, client_name: "João", client_phone: "5585999990001", employee_name: "Adonay", service_description: "Corte", service_value: "45.00", scheduling_start: `${TODAY_BR()} 19:00`, scheduling_status: "Agendado" },
+    ] : [])();
+    routes["/v1/invoice/search"] = ab([]);
+    routes["GET /v1/invoice/9001"] = ab({ invoice_code: 9001, invoice_value: 45, invoice_payed_value: 0, person_name: "João" });
+    const r = await lookupClient(f.ctx, PHONE);
+    expect(r.appointments.map((a) => a.code)).toEqual(["9911"]);
+    expect(r.invoices).toEqual([expect.objectContaining({ code: "9001", totalCents: 4500 })]);
+    routes["GET /v1/invoice/9001"] = ab({ invoice_code: 9001, invoice_value: 45, invoice_payed_value: 45 });
+    expect((await lookupClient(f.ctx, PHONE)).invoices).toEqual([]); // já paga
+  });
+
   it("check-in: status 3 no AppBarber uma única vez; agendamento de outro celular é recusado", async () => {
     const { ctx } = await setup();
     await expect(checkIn(ctx, PHONE, "777")).rejects.toThrow(/não encontrado/);

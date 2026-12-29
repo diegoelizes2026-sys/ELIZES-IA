@@ -206,6 +206,8 @@ export function phoneWithoutDdi(phone: string) {
 }
 export type AbHistory = {
   appointment_code: number;
+  /** A API em produção devolve o código como scheduling_code (a documentação diz appointment_code). */
+  scheduling_code?: number | string | null;
   invoice_code?: number | string | null;
   scheduling_status?: string;
   client_name?: string | null;
@@ -599,6 +601,7 @@ export const appBarber = {
   async appointmentsInRange(organizationId: string, unitId: string, startDate: string, endDate: string, statusType: 1 | 2 | 3 | 4 | 5 = 1): Promise<AbHistory[]> {
     const unit = await unitWithCode(unitId);
     return ((await call<AbHistory[]>(organizationId, "/v1/appointments/history", { query: { establishment_code: unit.appbarberCode, start_date: startDate, end_date: endDate, status_type: statusType } })) ?? [])
+      .map((r) => (r && r.appointment_code == null && r.scheduling_code != null && /^\d+$/.test(String(r.scheduling_code)) ? { ...r, appointment_code: Number(r.scheduling_code) } : r))
       .filter((r) => r && r.appointment_code != null);
   },
 
