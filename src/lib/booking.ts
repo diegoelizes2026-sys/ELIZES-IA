@@ -153,6 +153,8 @@ export type CreateAppointmentInput = {
   campaignId?: string | null;
   agentId?: string | null;
   now?: Date;
+  /** Serviços adicionais no mesmo horário (só unidades com agenda no AppBarber). */
+  extraServiceIds?: string[];
 };
 
 export async function createAppointment(input: CreateAppointmentInput) {
@@ -170,6 +172,13 @@ export async function createAppointment(input: CreateAppointmentInput) {
     throw new BookingError(`${pro.name} não realiza o serviço ${service.name}.`);
   }
   const local = zonedParts(input.startsAt, unit.timezone);
+  const extraIds = [...new Set((input.extraServiceIds ?? []).filter((id) => id !== service.id))];
+  const extras = extraIds.length ? await prisma.service.findMany({ where: { id: { in: extraIds }, unitId: unit.id, active: true } }) : [];
+  if (extras.length !== extraIds.length) throw new BookingError("Serviço inválido para esta unidade.");
+  if (extras.length && unit.agendaSource !== "APPBARBER") throw new BookingError("Vários serviços no mesmo horário só estão disponíveis com a agenda do AppBarber.");
+  if (extras.some((x) => !x.appbarberId)) throw new BookingError("Um dos serviços ainda não foi sincronizado com o AppBarber. Encaminhe para a recepção.", "APPBARBER_ERROR");
+  const totalMin = service.durationMin + extras.reduce((a, x) => a + x.durationMin, 0);
+  const totalCents = service.priceCents + extras.reduce((a, x) => a + x.priceCents, 0);
 
   // Unidade cuja agenda oficial é o AppBarber: o AppBarber decide (choque de horário, jornada, antecedência).
   // Só gravamos aqui DEPOIS que ele confirmar com o código do agendamento.
@@ -178,7 +187,7 @@ export async function createAppointment(input: CreateAppointmentInput) {
     try {
       ab = await appBarber.createAppointment({
         organizationId: unit.organizationId, unitId: unit.id, professionalAppbarberId: pro.appbarberId, serviceAppbarberId: service.appbarberId,
-        durationMin: service.durationMin, localDateTime: `${local.dateStr} ${minToHHMM(local.minutes)}`, clientName: client.name, clientPhone: client.phone,
+        durationMin: service.durationMin, localDateTime: `${local.dateStr} ${minToHHMM(local.minutes)}`, clientName: client.name, clientPhone: client.phone, extraServices: extras.map((x) => ({ appbarberId: x.appbarberId!, durationMin: x.durationMin })),
         observation: input.notes ? `${input.source === "TOTEM" ? "Totem" : "WhatsApp/SEU ELIZES IA"}: ${input.notes}` : undefined,
       });
     } catch (e) {
@@ -192,8 +201,8 @@ export async function createAppointment(input: CreateAppointmentInput) {
       const appt = await prisma.appointment.create({
         data: {
           unitId: unit.id, clientId: client.id, professionalId: pro.id, serviceId: service.id, startsAt: input.startsAt,
-          endsAt: new Date(input.startsAt.getTime() + service.durationMin * 60000), source: input.source, estimatedCents: service.priceCents,
-          notes: input.notes ?? null, campaignId: input.campaignId ?? null, agentId: input.agentId ?? null,
+          endsAt: new Date(input.startsAt.getTime() + totalMin * 60000), source: input.source, estimatedCents: totalCents,
+          notes: extras.length ? [input.notes, `Também: ${extras.map((x) => x.name).join(", ")}`].filter(Boolean).join(" · ") : input.notes ?? null, campaignId: input.campaignId ?? null, agentId: input.agentId ?? null,
           createdById: input.actor.type === "USUARIO" ? input.actor.userId : null, appbarberId: ab.id,
         },
         include: { client: true, professional: true, service: true, unit: true },

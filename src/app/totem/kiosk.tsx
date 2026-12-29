@@ -1,44 +1,53 @@
 "use client";
-import { useCallback, useEffect, useRef, useState, useTransition } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
 import {
   pairAction, lookupAction, checkInAction, cancelRequestAction, startPaymentAction, paymentStatusAction, cancelPaymentAction,
-  servicesAction, slotsAction, bookAction, type KioskResult,
+  catalogAction, slotsAction, bookAction, type KioskResult,
 } from "./actions";
 
 type Lookup = Extract<Awaited<ReturnType<typeof lookupAction>>, { ok: true }>["data"];
 type Appt = Lookup["appointments"][number];
 type Invoice = Lookup["invoices"][number];
-type Service = { id: string; name: string; durationMin: number; priceCents: number };
+type Catalog = Extract<Awaited<ReturnType<typeof catalogAction>>, { ok: true }>["data"];
+type Pro = Catalog["professionals"][number];
 type ProSlots = { professionalId: string; professionalName: string; slots: { startsAt: string; time: string }[] };
 type PayView = { status: string; invoiceStatus: string; amountCents: number; method: string; message: string };
 type Method = "PIX" | "CREDITO" | "DEBITO";
+type Intent = "appts" | "book" | "pay";
 
 type Screen =
-  | { s: "pair" } | { s: "phone" } | { s: "menu" } | { s: "appts" } | { s: "invoices" }
-  | { s: "method"; invoice: Invoice } | { s: "paying"; paymentId: string; view: PayView }
-  | { s: "services" } | { s: "day"; service: Service } | { s: "slots"; service: Service; day: string; pros: ProSlots[] }
-  | { s: "confirm"; service: Service; pro: ProSlots; slot: { startsAt: string; time: string }; day: string }
+  | { s: "pair" } | { s: "home" } | { s: "phone"; intent: Intent }
+  | { s: "appts" } | { s: "invoices" } | { s: "method"; invoice: Invoice } | { s: "paying"; paymentId: string; view: PayView }
+  | { s: "pro" } | { s: "services" } | { s: "datetime" }
   | { s: "done"; title: string; text: string; tone: "ok" | "warn" };
 
 const brl = (c: number | null | undefined) => (c == null ? "—" : (c / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" }));
-const WEEK = ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"];
-const dayLabel = (d: string, i?: number) => {
+const WEEK = ["DOM", "SEG", "TER", "QUA", "QUI", "SEX", "SÁB"];
+const MONTH = ["JAN", "FEV", "MAR", "ABR", "MAI", "JUN", "JUL", "AGO", "SET", "OUT", "NOV", "DEZ"];
+const dayParts = (d: string) => {
   const [y, m, dd] = d.split("-").map(Number);
-  const w = WEEK[new Date(Date.UTC(y, m - 1, dd)).getUTCDay()];
-  return i === 0 ? `Hoje · ${dd}/${String(m).padStart(2, "0")}` : i === 1 ? `Amanhã · ${dd}/${String(m).padStart(2, "0")}` : `${w} · ${dd}/${String(m).padStart(2, "0")}`;
+  return { week: WEEK[new Date(Date.UTC(y, m - 1, dd)).getUTCDay()], date: `${String(dd).padStart(2, "0")}/${MONTH[m - 1]}` };
 };
+const dayLong = (d: string) => { const p = dayParts(d); return `${p.week.charAt(0)}${p.week.slice(1).toLowerCase()} ${p.date.toLowerCase()}`; };
 const fmtPhone = (p: string) => {
   const d = p.replace(/\D/g, "").slice(0, 11);
   if (d.length <= 2) return d ? `(${d}` : "";
   if (d.length <= 7) return `(${d.slice(0, 2)}) ${d.slice(2)}`;
   return `(${d.slice(0, 2)}) ${d.slice(2, 7)}-${d.slice(7)}`;
 };
+const initials = (n: string) => n.replace(/[^\p{L}\s]/gu, "").split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]!.toUpperCase()).join("");
+const PERIODS = [
+  { id: "manha", label: "Manhã", test: (t: string) => t < "12:00" },
+  { id: "tarde", label: "Tarde", test: (t: string) => t >= "12:00" && t < "18:00" },
+  { id: "noite", label: "Noite", test: (t: string) => t >= "18:00" },
+] as const;
 const METHODS: { id: Method; label: string; hint: string; color: string }[] = [
-  { id: "PIX", label: "Pix", hint: "QR Code na maquininha", color: "from-emerald-500 to-teal-600" },
-  { id: "CREDITO", label: "Crédito", hint: "Cartão na maquininha", color: "from-blue-500 to-indigo-600" },
-  { id: "DEBITO", label: "Débito", hint: "Cartão na maquininha", color: "from-violet-500 to-fuchsia-600" },
+  { id: "PIX", label: "Pix", hint: "QR Code na tela da maquininha", color: "from-emerald-500 to-teal-600" },
+  { id: "CREDITO", label: "Cartão de crédito", hint: "Aproxime ou insira na maquininha", color: "from-blue-500 to-indigo-600" },
+  { id: "DEBITO", label: "Cartão de débito", hint: "Aproxime ou insira na maquininha", color: "from-violet-500 to-fuchsia-600" },
 ];
 const IDLE_MS = 90_000;
+const ACCENT = "text-orange-400";
 
 function Big({ children, onClick, className = "", disabled }: { children: React.ReactNode; onClick?: () => void; className?: string; disabled?: boolean }) {
   return (
@@ -49,26 +58,56 @@ function Big({ children, onClick, className = "", disabled }: { children: React.
   );
 }
 
+/** Título em duas cores, como "Selecionar Profissional". */
+function Title({ a, b }: { a: string; b: string }) {
+  return <h1 className="text-4xl font-bold leading-tight">{a} <span className={ACCENT}>{b}</span></h1>;
+}
+
+function Back({ onClick }: { onClick: () => void }) {
+  return <button onClick={onClick} className="mb-2 self-start text-lg text-[#ffffffaa] active:scale-95">← Voltar</button>;
+}
+
+/** Barra fixa de confirmação no rodapé. */
+function BottomBar({ label, extra, onClick, disabled }: { label: string; extra?: string; onClick: () => void; disabled?: boolean }) {
+  return (
+    <div className="sticky bottom-0 -mx-8 mt-auto bg-[#0d0d10] px-8 pb-6 pt-3">
+      <button type="button" onClick={onClick} disabled={disabled}
+        className="flex w-full items-center justify-center gap-6 rounded-3xl bg-gradient-to-r from-orange-500 to-amber-500 px-6 py-5 text-2xl font-bold tracking-wide text-[#ffffff] shadow-xl active:scale-[0.99] disabled:opacity-40">
+        <span>{label}</span>{extra && <span className="rounded-2xl bg-[#00000033] px-4 py-1">{extra}</span>}
+      </button>
+    </div>
+  );
+}
+
 export function Kiosk({ paired, unitName }: { paired: boolean; unitName: string | null }) {
-  const [screen, setScreen] = useState<Screen>(paired ? { s: "phone" } : { s: "pair" });
+  const [screen, setScreen] = useState<Screen>(paired ? { s: "home" } : { s: "pair" });
   const [unit, setUnit] = useState(unitName);
   const [phone, setPhone] = useState("");
   const [client, setClient] = useState<Lookup | null>(null);
   const [name, setName] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
+  // Agendamento
+  const [catalog, setCatalog] = useState<Catalog | null>(null);
+  const [pro, setPro] = useState<Pro | null | undefined>(undefined); // null = sem preferência
+  const [serviceIds, setServiceIds] = useState<string[]>([]);
+  const [day, setDay] = useState<string | null>(null);
+  const [slots, setSlots] = useState<ProSlots[] | null>(null);
+  const [period, setPeriod] = useState<string>("manha");
+  const [pick, setPick] = useState<{ startsAt: string; time: string; professionalId: string; professionalName: string } | null>(null);
   const idle = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const reset = useCallback(() => {
-    setScreen((cur) => (cur.s === "pair" ? cur : { s: "phone" }));
+    setScreen((cur) => (cur.s === "pair" ? cur : { s: "home" }));
     setPhone(""); setClient(null); setName(""); setError(null);
+    setPro(undefined); setServiceIds([]); setDay(null); setSlots(null); setPick(null);
   }, []);
 
   // Volta ao início depois de 90 s sem toque (menos durante um pagamento em andamento).
   useEffect(() => {
     const arm = () => {
       if (idle.current) clearTimeout(idle.current);
-      if (screen.s === "paying" || screen.s === "pair" || screen.s === "phone") return;
+      if (screen.s === "paying" || screen.s === "pair" || screen.s === "home") return;
       idle.current = setTimeout(reset, screen.s === "done" ? 15_000 : IDLE_MS);
     };
     arm();
@@ -78,19 +117,31 @@ export function Kiosk({ paired, unitName }: { paired: boolean; unitName: string 
 
   function handle<T>(r: KioskResult<T>, ok: (d: T) => void) {
     if (r.ok) { setError(null); ok(r.data); return; }
-    if (r.unpaired) { setScreen({ s: "pair" }); }
+    if (r.unpaired) setScreen({ s: "pair" });
     setError(r.message);
   }
+  const go = (sc: Screen) => { setError(null); setScreen(sc); };
 
-  const lookup = () => start(async () => handle(await lookupAction(phone), (d) => { setClient(d); setScreen({ s: "menu" }); }));
+  const openBooking = () => start(async () => handle(await catalogAction(), (c) => { setCatalog(c); setPro(undefined); setServiceIds([]); go({ s: "pro" }); }));
+  const afterLookup = (intent: Intent) => intent === "book" ? openBooking() : go({ s: intent === "pay" ? "invoices" : "appts" });
+  const lookup = (intent: Intent) => start(async () => handle(await lookupAction(phone), (d) => { setClient(d); afterLookup(intent); }));
   const refreshClient = async () => { const r = await lookupAction(phone); if (r.ok) setClient(r.data); };
+  const choose = (intent: Intent) => (client ? afterLookup(intent) : go({ s: "phone", intent }));
 
-  // Acompanha o pagamento: consulta o servidor (que consulta o Mercado Pago) a cada 3 s.
+  const loadDay = (d: string) => {
+    setDay(d); setSlots(null); setPick(null);
+    start(async () => handle(await slotsAction(serviceIds, d, pro?.id ?? null), (rows) => {
+      setSlots(rows);
+      const times = rows.flatMap((r) => r.slots.map((x) => x.time));
+      setPeriod(PERIODS.find((p) => times.some(p.test))?.id ?? "manha");
+    }));
+  };
+
+  // Acompanha o pagamento: o servidor consulta o Mercado Pago a cada 3 s.
   useEffect(() => {
     if (screen.s !== "paying") return;
     const { view, paymentId } = screen;
-    const live = ["CRIADO", "AGUARDANDO"].includes(view.status) || view.invoiceStatus === "FECHANDO";
-    if (!live) return;
+    if (!(["CRIADO", "AGUARDANDO"].includes(view.status) || view.invoiceStatus === "FECHANDO")) return;
     const t = setTimeout(async () => {
       const r = await paymentStatusAction(paymentId);
       if (r.ok) setScreen((cur) => (cur.s === "paying" && cur.paymentId === paymentId ? { ...cur, view: r.data } : cur));
@@ -98,8 +149,31 @@ export function Kiosk({ paired, unitName }: { paired: boolean; unitName: string 
     return () => clearTimeout(t);
   }, [screen]);
 
+  const services = useMemo(() => {
+    const all = catalog?.services ?? [];
+    return pro && pro.serviceIds.length ? all.filter((s) => pro.serviceIds.includes(s.id)) : all;
+  }, [catalog, pro]);
+  const chosen = (catalog?.services ?? []).filter((s) => serviceIds.includes(s.id));
+  const totalCents = chosen.reduce((a, s) => a + s.priceCents, 0);
+  const totalMin = chosen.reduce((a, s) => a + s.durationMin, 0);
+
+  // Horários do dia: com "sem preferência", cada horário fica com o primeiro profissional livre.
+  const times = useMemo(() => {
+    const m = new Map<string, { startsAt: string; time: string; professionalId: string; professionalName: string }>();
+    for (const r of slots ?? []) for (const x of r.slots) if (!m.has(x.time)) m.set(x.time, { ...x, professionalId: r.professionalId, professionalName: r.professionalName });
+    return [...m.values()].sort((a, b) => a.time.localeCompare(b.time));
+  }, [slots]);
+  const periodTimes = times.filter((t) => PERIODS.find((p) => p.id === period)!.test(t.time));
+
   const first = client?.firstName;
-  const today = client?.appointments.filter((a) => a.today) ?? [];
+
+  const book = () => {
+    if (!pick || !client) return;
+    start(async () => handle(await bookAction({ phone, name, serviceIds, professionalId: pick.professionalId, startsAt: pick.startsAt }), (d) => {
+      void refreshClient();
+      go({ s: "done", title: "Agendado!", text: `${chosen.map((s) => s.name).join(" + ")} com ${d.professional}, ${dayLong(day!)} às ${pick.time}. Confirmado no sistema da barbearia.`, tone: "ok" });
+    }));
+  };
 
   return (
     <div className="flex min-h-dvh flex-col bg-[#0d0d10] text-[#ffffff] select-none">
@@ -108,63 +182,57 @@ export function Kiosk({ paired, unitName }: { paired: boolean; unitName: string 
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img src="/logo.png" alt="Seu Elizes" className="h-14 w-14 rounded-2xl object-cover" />
           <div>
-            <div className="text-2xl font-bold tracking-tight">Seu Elizes</div>
+            {first ? <div className="text-xl font-bold">Olá, <span className={ACCENT}>{first}</span></div> : <div className="text-2xl font-bold tracking-tight">Seu Elizes</div>}
             <div className="text-sm text-[#ffffff99]">{unit ?? "Autoatendimento"}</div>
           </div>
         </div>
-        {screen.s !== "phone" && screen.s !== "pair" && screen.s !== "paying" && (
-          <button onClick={reset} className="rounded-2xl border border-[#ffffff26] px-6 py-3 text-lg">Início</button>
+        {screen.s !== "home" && screen.s !== "pair" && screen.s !== "paying" && (
+          <button onClick={reset} className="rounded-2xl border border-[#ffffff26] px-6 py-3 text-lg">Sair ⎋</button>
         )}
       </header>
 
-      <main className="mx-auto flex w-full max-w-3xl flex-1 flex-col justify-center gap-5 px-8 py-6">
+      <main className="mx-auto flex w-full max-w-3xl flex-1 flex-col gap-5 px-8 pt-6">
         {error && <div className="rounded-2xl border border-[#f8717166] bg-[#ef444426] px-5 py-4 text-lg text-[#fecaca]">{error}</div>}
 
-        {screen.s === "pair" && <Pair onDone={(u) => { setUnit(u); setError(null); setScreen({ s: "phone" }); }} setError={setError} />}
+        {screen.s === "pair" && <div className="my-auto"><Pair onDone={(u) => { setUnit(u); setError(null); setScreen({ s: "home" }); }} setError={setError} /></div>}
 
-        {screen.s === "phone" && (
-          <div className="space-y-4 text-center">
-            <h1 className="text-4xl font-bold">Olá! Digite seu celular</h1>
-            <p className="text-lg text-[#ffffff99]">Para agendar, fazer check-in ou pagar sua comanda.</p>
-            <div className="mx-auto h-18 max-w-md rounded-3xl bg-[#ffffff12] text-5xl font-semibold leading-[4.5rem] tracking-wide">{fmtPhone(phone) || <span className="text-[#ffffff40]">(85) 9____-____</span>}</div>
-            <Keypad value={phone} onChange={setPhone} max={11} />
-            <Big onClick={lookup} disabled={pending || phone.length < 10} className="mx-auto block w-full max-w-md bg-gradient-to-r from-orange-500 to-amber-500 text-center text-2xl font-bold">
-              {pending ? "Consultando…" : "Continuar"}
-            </Big>
-            <p className="text-sm text-[#ffffff66]">Usamos seu número só para localizar seus horários e comandas.</p>
+        {screen.s === "home" && (
+          <div className="my-auto space-y-8 pb-10 text-center">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src="/logo.png" alt="" className="mx-auto h-36 w-36 rounded-[2rem] object-cover shadow-2xl" />
+            <h1 className="text-5xl font-bold leading-tight">Seja muito<br /><span className={ACCENT}>bem-vindo</span></h1>
+            <div className="mx-auto grid max-w-lg gap-4">
+              <Big onClick={() => choose("appts")} className="flex items-center gap-5 bg-[#ffffff12] text-2xl font-semibold"><span className="text-3xl">✓</span> Já tenho agendamento</Big>
+              <Big onClick={() => choose("book")} disabled={pending} className="flex items-center gap-5 bg-gradient-to-r from-orange-500 to-amber-500 text-2xl font-bold"><span className="text-3xl">＋</span> Agendar</Big>
+              <Big onClick={() => choose("pay")} className="flex items-center gap-5 bg-[#ffffff12] text-2xl font-semibold"><span className="text-3xl">$</span> Realizar pagamento</Big>
+            </div>
+            <p className="text-sm text-[#ffffff66]">Toque em uma opção para começar.</p>
           </div>
         )}
 
-        {screen.s === "menu" && client && (
-          <div className="space-y-5">
-            <h1 className="text-4xl font-bold">{first ? `Olá, ${first}!` : "Olá!"}</h1>
-            <p className="text-lg text-[#ffffff99]">O que você quer fazer?</p>
-            <div className="grid gap-4">
-              <Big onClick={() => setScreen({ s: "appts" })} className="bg-gradient-to-r from-cyan-600 to-blue-600">
-                <div className="text-2xl font-bold">Meus horários e check-in</div>
-                <div className="text-[#ffffffcc]">{client.appointments.length ? `${client.appointments.length} agendamento(s)${today.length ? ` · ${today.length} hoje` : ""}` : "Nenhum agendamento encontrado"}</div>
-              </Big>
-              <Big onClick={() => start(async () => handle(await servicesAction(), () => setScreen({ s: "services" })))} className="bg-gradient-to-r from-orange-500 to-amber-500">
-                <div className="text-2xl font-bold">Agendar horário</div>
-                <div className="text-[#ffffffcc]">Escolha serviço, dia e profissional</div>
-              </Big>
-              <Big onClick={() => setScreen({ s: "invoices" })} className="bg-gradient-to-r from-emerald-600 to-teal-600">
-                <div className="text-2xl font-bold">Pagar comanda</div>
-                <div className="text-[#ffffffcc]">{client.invoices.length ? `${client.invoices.length} comanda(s) aberta(s)` : "Nenhuma comanda aberta"} · Pix, crédito ou débito</div>
-              </Big>
-            </div>
+        {screen.s === "phone" && (
+          <div className="my-auto space-y-4 pb-6 text-center">
+            <Back onClick={() => go({ s: "home" })} />
+            <h1 className="text-4xl font-bold">Digite seu <span className={ACCENT}>celular</span></h1>
+            <p className="text-lg text-[#ffffff99]">Com DDD. Usamos só para encontrar seus horários e comandas.</p>
+            <div className="mx-auto h-18 max-w-md rounded-3xl bg-[#ffffff12] text-5xl font-semibold leading-[4.5rem] tracking-wide">{fmtPhone(phone) || <span className="text-[#ffffff40]">(85) 9____-____</span>}</div>
+            <Keypad value={phone} onChange={setPhone} max={11} />
+            <Big onClick={() => lookup(screen.intent)} disabled={pending || phone.length < 10} className="mx-auto block w-full max-w-md bg-gradient-to-r from-orange-500 to-amber-500 text-center text-2xl font-bold">
+              {pending ? "Consultando…" : "Continuar"}
+            </Big>
           </div>
         )}
 
         {screen.s === "appts" && client && (
-          <div className="space-y-4">
-            <h1 className="text-3xl font-bold">Seus horários</h1>
+          <div className="space-y-4 pb-8">
+            <Back onClick={() => go({ s: "home" })} />
+            <Title a="Meus" b="horários" />
             {!client.appointments.length && <p className="text-lg text-[#ffffff99]">Não encontramos agendamentos nos próximos 30 dias para este celular.</p>}
             {client.appointments.map((a: Appt) => (
-              <div key={a.code} className="rounded-3xl bg-[#ffffff0f] p-5">
+              <div key={a.code} className={`rounded-3xl p-5 ${a.today ? "bg-orange-500/10 ring-1 ring-orange-400/40" : "bg-[#ffffff0f]"}`}>
                 <div className="flex items-start justify-between gap-4">
                   <div>
-                    <div className="text-2xl font-bold">{a.today ? "Hoje" : a.date.split("-").reverse().join("/")} às {a.time}</div>
+                    <div className="text-2xl font-bold">{a.today ? "Hoje" : dayLong(a.date)} às {a.time}</div>
                     <div className="text-lg text-[#ffffffcc]">{a.service || "Serviço"}{a.professional ? ` · ${a.professional}` : ""}</div>
                     {a.valueCents != null && <div className="text-[#ffffff99]">{brl(a.valueCents)}</div>}
                   </div>
@@ -172,14 +240,14 @@ export function Kiosk({ paired, unitName }: { paired: boolean; unitName: string 
                 </div>
                 <div className="mt-4 flex flex-wrap gap-3">
                   {a.today && !a.checkedIn && (
-                    <Big disabled={pending} onClick={() => start(async () => handle(await checkInAction(phone, a.code), (d) => { void refreshClient(); setScreen({ s: "done", title: "Pronto!", text: d.message, tone: "ok" }); }))} className="bg-emerald-600 text-xl font-bold">
+                    <Big disabled={pending} onClick={() => start(async () => handle(await checkInAction(phone, a.code), (d) => { void refreshClient(); go({ s: "done", title: "Check-in feito!", text: d.message, tone: "ok" }); }))} className="bg-emerald-600 text-xl font-bold">
                       Fazer check-in
                     </Big>
                   )}
                   {a.cancelRequested ? (
                     <span className="self-center text-[#ffffff99]">Cancelamento pedido à recepção</span>
                   ) : (
-                    <Big disabled={pending} onClick={() => { if (confirm("Pedir à recepção o cancelamento deste horário?")) start(async () => handle(await cancelRequestAction(phone, a.code, client.firstName), (msg) => { void refreshClient(); setScreen({ s: "done", title: "Pedido enviado", text: msg, tone: "ok" }); })); }} className="border border-[#ffffff33] bg-transparent text-lg">
+                    <Big disabled={pending} onClick={() => { if (confirm("Pedir à recepção o cancelamento deste horário?")) start(async () => handle(await cancelRequestAction(phone, a.code, client.firstName), (msg) => { void refreshClient(); go({ s: "done", title: "Pedido enviado", text: msg, tone: "ok" }); })); }} className="border border-[#ffffff33] bg-transparent text-lg">
                       Pedir cancelamento
                     </Big>
                   )}
@@ -189,9 +257,99 @@ export function Kiosk({ paired, unitName }: { paired: boolean; unitName: string 
           </div>
         )}
 
+        {screen.s === "pro" && catalog && (
+          <>
+            <Back onClick={() => go({ s: "home" })} />
+            <Title a="Selecionar" b="Profissional" />
+            <div className="grid grid-cols-2 gap-4 pb-4 sm:grid-cols-3">
+              <ProCard selected={pro === null} name="Sem preferência" onClick={() => setPro(null)} />
+              {catalog.professionals.map((p) => <ProCard key={p.id} selected={pro?.id === p.id} name={p.name} photo={p.photoUrl} onClick={() => setPro(p)} />)}
+            </div>
+            {!catalog.professionals.length && <p className="text-lg text-[#ffffff99]">Nenhum profissional sincronizado com o AppBarber. Fale com a recepção.</p>}
+            <BottomBar label="CONFIRMAR" disabled={pro === undefined} onClick={() => { setServiceIds((ids) => ids.filter((id) => !pro || !pro.serviceIds.length || pro.serviceIds.includes(id))); go({ s: "services" }); }} />
+          </>
+        )}
+
+        {screen.s === "services" && (
+          <>
+            <Back onClick={() => go({ s: "pro" })} />
+            <Title a="Selecionar" b="serviços" />
+            <p className="-mt-3 text-lg text-[#ffffff99]">{pro ? `com ${pro.name}` : "Sem preferência de profissional"} · pode marcar mais de um</p>
+            <div className="space-y-3 pb-4">
+              {services.map((s) => {
+                const on = serviceIds.includes(s.id);
+                return (
+                  <button key={s.id} type="button" onClick={() => setServiceIds((ids) => on ? ids.filter((x) => x !== s.id) : ids.length >= 5 ? ids : [...ids, s.id])}
+                    className={`flex w-full items-center justify-between gap-4 rounded-3xl px-6 py-4 text-left active:scale-[0.99] ${on ? "bg-orange-500/15 ring-2 ring-orange-400" : "bg-[#ffffff0f]"}`}>
+                    <div>
+                      <div className="text-xl font-semibold">{s.name}</div>
+                      <div className="text-[#ffffff99]">{s.durationMin} min{s.priceCents > 0 ? ` · ${brl(s.priceCents)}` : ""}</div>
+                    </div>
+                    <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border-2 text-xl font-bold ${on ? "border-orange-400 bg-orange-500 text-[#ffffff]" : "border-[#ffffff55]"}`}>{on ? "✓" : ""}</span>
+                  </button>
+                );
+              })}
+              {!services.length && <p className="text-lg text-[#ffffff99]">Nenhum serviço disponível para agendar no tablet. Fale com a recepção.</p>}
+            </div>
+            <BottomBar label="CONFIRMAR" extra={brl(totalCents)} disabled={!serviceIds.length} onClick={() => { go({ s: "datetime" }); loadDay(catalog!.days[0]!); }} />
+          </>
+        )}
+
+        {screen.s === "datetime" && catalog && client && (
+          <>
+            <Back onClick={() => go({ s: "services" })} />
+            <Title a="Selecionar" b="data e hora" />
+            <p className="-mt-3 text-lg text-[#ffffff99]">{chosen.map((s) => s.name).join(" + ")} · {totalMin} min{pro ? ` · ${pro.name}` : ""}</p>
+            <div className="flex gap-3 overflow-x-auto pb-1">
+              {catalog.days.map((d) => {
+                const p = dayParts(d);
+                return (
+                  <button key={d} type="button" onClick={() => loadDay(d)} disabled={pending}
+                    className={`min-w-24 shrink-0 rounded-2xl px-4 py-3 text-center active:scale-95 ${day === d ? "bg-gradient-to-b from-orange-500 to-amber-500 font-bold" : "border border-[#ffffff26] bg-[#ffffff0a]"}`}>
+                    <div className="text-sm">{p.week}</div><div className="text-lg">{p.date}</div>
+                  </button>
+                );
+              })}
+            </div>
+            <div className="flex gap-3">
+              {PERIODS.map((p) => {
+                const n = times.filter((t) => p.test(t.time)).length;
+                return (
+                  <button key={p.id} type="button" onClick={() => { setPeriod(p.id); setPick(null); }}
+                    className={`rounded-full px-6 py-2 text-lg ${period === p.id ? "bg-[#ffffff] font-semibold text-[#0d0d10]" : "text-[#ffffffaa]"} ${n ? "" : "opacity-40"}`}>
+                    {p.label}{slots ? ` (${n})` : ""}
+                  </button>
+                );
+              })}
+            </div>
+            {slots === null && <p className="text-xl text-[#ffffff99]">Consultando horários livres…</p>}
+            {slots && !periodTimes.length && <p className="text-xl text-[#ffffff99]">{times.length ? "Sem horários neste período. Veja os outros períodos." : "Sem horários livres neste dia. Escolha outro dia."}</p>}
+            <div className="grid grid-cols-3 gap-3 sm:grid-cols-4">
+              {periodTimes.map((t) => (
+                <button key={t.time} type="button" onClick={() => setPick(t)}
+                  className={`rounded-2xl py-4 text-2xl font-semibold active:scale-95 ${pick?.time === t.time ? "bg-orange-500 text-[#ffffff]" : "bg-[#ffffff12]"}`}>{t.time}</button>
+              ))}
+            </div>
+            {pick && (
+              <div className="rounded-3xl bg-[#ffffff0f] p-5 text-xl">
+                <div>{dayLong(day!)} às <b>{pick.time}</b> com <b>{pick.professionalName}</b></div>
+                <div className="text-[#ffffff99]">{chosen.map((s) => s.name).join(" + ")}{totalCents ? ` · ${brl(totalCents)}` : ""}</div>
+                {!client.known && (
+                  <label className="mt-4 block space-y-2">
+                    <span className="text-lg">Seu nome</span>
+                    <input value={name} onChange={(e) => setName(e.target.value)} maxLength={80} className="w-full rounded-2xl bg-[#ffffff14] px-5 py-4 text-2xl outline-none focus:ring-2 focus:ring-orange-400" />
+                  </label>
+                )}
+              </div>
+            )}
+            <BottomBar label={pending && pick ? "AGENDANDO…" : "AGENDAR AGORA"} disabled={!pick || pending || (!client.known && name.trim().length < 2)} onClick={book} />
+          </>
+        )}
+
         {screen.s === "invoices" && client && (
-          <div className="space-y-4">
-            <h1 className="text-3xl font-bold">Comandas abertas</h1>
+          <div className="space-y-4 pb-8">
+            <Back onClick={() => go({ s: "home" })} />
+            <Title a="Realizar" b="pagamento" />
             {!client.invoices.length && <p className="text-lg text-[#ffffff99]">Nenhuma comanda aberta para este celular. Se acabou de ser atendido, aguarde a recepção lançar e tente de novo.</p>}
             {client.invoices.map((inv) => (
               <div key={inv.code} className="rounded-3xl bg-[#ffffff0f] p-5">
@@ -199,20 +357,21 @@ export function Kiosk({ paired, unitName }: { paired: boolean; unitName: string 
                 <ul className="mt-3 space-y-1 text-lg text-[#ffffffcc]">
                   {inv.items.map((i, k) => <li key={k} className="flex justify-between gap-4"><span>{i.quantity > 1 ? `${i.quantity}× ` : ""}{i.description}</span><span>{brl(i.valueCents)}</span></li>)}
                 </ul>
-                <Big onClick={() => setScreen({ s: "method", invoice: inv })} className="mt-4 w-full bg-gradient-to-r from-emerald-600 to-teal-600 text-center text-2xl font-bold">Pagar {brl(inv.totalCents)}</Big>
+                <Big onClick={() => go({ s: "method", invoice: inv })} className="mt-4 w-full bg-gradient-to-r from-emerald-600 to-teal-600 text-center text-2xl font-bold">Pagar {brl(inv.totalCents)}</Big>
               </div>
             ))}
           </div>
         )}
 
         {screen.s === "method" && (
-          <div className="space-y-4">
-            <h1 className="text-3xl font-bold">Como você quer pagar?</h1>
+          <div className="space-y-4 pb-8">
+            <Back onClick={() => go({ s: "invoices" })} />
+            <Title a="Forma de" b="pagamento" />
             <p className="text-xl text-[#ffffffcc]">Total: <b className="text-emerald-300">{brl(screen.invoice.totalCents)}</b></p>
             <div className="grid gap-4">
               {METHODS.map((m) => (
                 <Big key={m.id} disabled={pending} className={`bg-gradient-to-r ${m.color}`}
-                  onClick={() => start(async () => handle(await startPaymentAction(phone, screen.invoice.code, m.id), (d) => setScreen({ s: "paying", paymentId: d.paymentId, view: { status: "AGUARDANDO", invoiceStatus: "PENDENTE", amountCents: d.amountCents, method: d.method, message: m.id === "PIX" ? "Leia o QR Code Pix na tela da maquininha." : "Siga as instruções na maquininha." } })))}>
+                  onClick={() => start(async () => handle(await startPaymentAction(phone, screen.invoice.code, m.id), (d) => go({ s: "paying", paymentId: d.paymentId, view: { status: "AGUARDANDO", invoiceStatus: "PENDENTE", amountCents: d.amountCents, method: d.method, message: m.id === "PIX" ? "Leia o QR Code Pix na tela da maquininha." : "Siga as instruções na maquininha." } })))}>
                   <div className="text-2xl font-bold">{m.label}</div>
                   <div className="text-[#ffffffcc]">{m.hint}</div>
                 </Big>
@@ -222,72 +381,41 @@ export function Kiosk({ paired, unitName }: { paired: boolean; unitName: string 
           </div>
         )}
 
-        {screen.s === "paying" && <Paying screen={screen} onCancel={() => start(async () => handle(await cancelPaymentAction(screen.paymentId), (v) => setScreen({ ...screen, view: v })))} onFinish={() => { void refreshClient(); setScreen({ s: "menu" }); }} onHome={reset} pending={pending} />}
-
-        {screen.s === "services" && <Services onPick={(service) => setScreen({ s: "day", service })} setError={setError} />}
-
-        {screen.s === "day" && (
-          <div className="space-y-4">
-            <h1 className="text-3xl font-bold">Qual dia?</h1>
-            <p className="text-lg text-[#ffffff99]">{screen.service.name}</p>
-            <DayPicker onPick={(day) => start(async () => handle(await slotsAction(screen.service.id, day), (pros) => setScreen({ s: "slots", service: screen.service, day, pros })))} pending={pending} />
-          </div>
-        )}
-
-        {screen.s === "slots" && (
-          <div className="space-y-4">
-            <h1 className="text-3xl font-bold">Escolha o horário</h1>
-            <p className="text-lg text-[#ffffff99]">{screen.service.name} · {dayLabel(screen.day)}</p>
-            {!screen.pros.length && <p className="text-lg">Sem horários livres neste dia. Escolha outro dia.</p>}
-            {screen.pros.map((p) => (
-              <div key={p.professionalId} className="rounded-3xl bg-[#ffffff0f] p-5">
-                <div className="mb-3 text-xl font-bold">{p.professionalName}</div>
-                <div className="flex flex-wrap gap-3">
-                  {p.slots.map((sl) => (
-                    <button key={sl.startsAt} onClick={() => setScreen({ s: "confirm", service: screen.service, pro: p, slot: sl, day: screen.day })} className="rounded-2xl bg-orange-500/20 px-5 py-3 text-xl font-semibold text-orange-200 active:scale-95">{sl.time}</button>
-                  ))}
-                </div>
-              </div>
-            ))}
-            <button onClick={() => setScreen({ s: "day", service: screen.service })} className="text-lg text-[#ffffff99] underline">Outro dia</button>
-          </div>
-        )}
-
-        {screen.s === "confirm" && client && (
-          <div className="space-y-5">
-            <h1 className="text-3xl font-bold">Confirmar agendamento</h1>
-            <div className="rounded-3xl bg-[#ffffff0f] p-6 text-xl leading-relaxed">
-              <div><b>{screen.service.name}</b></div>
-              <div>{dayLabel(screen.day)} às <b>{screen.slot.time}</b></div>
-              <div>com <b>{screen.pro.professionalName}</b></div>
-              {screen.service.priceCents > 0 && <div className="text-[#ffffff99]">{brl(screen.service.priceCents)}</div>}
-            </div>
-            {!client.known && (
-              <label className="block space-y-2">
-                <span className="text-lg">Seu nome</span>
-                <input value={name} onChange={(e) => setName(e.target.value)} maxLength={80} className="w-full rounded-2xl bg-[#ffffff14] px-5 py-4 text-2xl outline-none focus:ring-2 focus:ring-orange-400" />
-              </label>
-            )}
-            <Big disabled={pending || (!client.known && name.trim().length < 2)} className="w-full bg-gradient-to-r from-orange-500 to-amber-500 text-center text-2xl font-bold"
-              onClick={() => start(async () => handle(await bookAction({ phone, name, serviceId: screen.service.id, professionalId: screen.pro.professionalId, startsAt: screen.slot.startsAt }), (d) => { void refreshClient(); setScreen({ s: "done", title: "Agendado!", text: `${d.service} com ${d.professional}, ${dayLabel(screen.day)} às ${screen.slot.time}. Confirmado no sistema da barbearia.`, tone: "ok" }); }))}>
-              {pending ? "Agendando…" : "Confirmar"}
-            </Big>
-          </div>
-        )}
+        {screen.s === "paying" && <div className="my-auto"><Paying screen={screen} onCancel={() => start(async () => handle(await cancelPaymentAction(screen.paymentId), (v) => setScreen({ ...screen, view: v })))} onFinish={() => { void refreshClient(); go({ s: "invoices" }); }} onHome={reset} pending={pending} /></div>}
 
         {screen.s === "done" && (
-          <div className="space-y-6 text-center">
+          <div className="my-auto space-y-6 text-center">
             <div className={`mx-auto flex h-24 w-24 items-center justify-center rounded-full text-5xl ${screen.tone === "ok" ? "bg-emerald-500/20 text-emerald-300" : "bg-amber-500/20 text-amber-300"}`}>{screen.tone === "ok" ? "✓" : "!"}</div>
             <h1 className="text-4xl font-bold">{screen.title}</h1>
             <p className="text-xl text-[#ffffffcc]">{screen.text}</p>
             <div className="flex justify-center gap-4">
-              <Big onClick={() => setScreen({ s: "menu" })} className="bg-[#ffffff14] text-xl">Fazer outra coisa</Big>
+              <Big onClick={() => go({ s: "home" })} className="bg-[#ffffff14] text-xl">Fazer outra coisa</Big>
               <Big onClick={reset} className="bg-gradient-to-r from-orange-500 to-amber-500 text-xl font-bold">Concluir</Big>
             </div>
           </div>
         )}
       </main>
     </div>
+  );
+}
+
+function ProCard({ name, photo, selected, onClick }: { name: string; photo?: string | null; selected: boolean; onClick: () => void }) {
+  const none = name === "Sem preferência";
+  return (
+    <button type="button" onClick={onClick}
+      className={`overflow-hidden rounded-3xl bg-[#ffffff0f] text-center transition active:scale-[0.97] ${selected ? "ring-4 ring-orange-400" : "ring-1 ring-[#ffffff14]"}`}>
+      <div className="flex aspect-[4/5] items-center justify-center bg-gradient-to-b from-[#ffffff14] to-[#ffffff05]">
+        {photo ? (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img src={photo} alt={name} className="h-full w-full object-cover" referrerPolicy="no-referrer" />
+        ) : none ? (
+          <span className="text-6xl text-[#ffffff88]">👤</span>
+        ) : (
+          <span className="flex h-24 w-24 items-center justify-center rounded-full bg-orange-500/25 text-4xl font-bold text-orange-200">{initials(name)}</span>
+        )}
+      </div>
+      <div className={`truncate px-3 py-3 text-lg font-semibold ${selected ? "text-orange-300" : ""}`}>{name}</div>
+    </button>
   );
 }
 
@@ -316,37 +444,6 @@ function Pair({ onDone, setError }: { onDone: (unit: string) => void; setError: 
         onClick={() => start(async () => { const r = await pairAction(code); if (r.ok) onDone(r.data.unitName); else setError(r.message); })}>
         {pending ? "Ativando…" : "Ativar"}
       </Big>
-    </div>
-  );
-}
-
-function Services({ onPick, setError }: { onPick: (s: Service) => void; setError: (m: string | null) => void }) {
-  const [list, setList] = useState<Service[] | null>(null);
-  useEffect(() => { void servicesAction().then((r) => (r.ok ? setList(r.data.services) : setError(r.message))); }, [setError]);
-  if (!list) return <p className="text-xl text-[#ffffff99]">Carregando serviços…</p>;
-  return (
-    <div className="space-y-4">
-      <h1 className="text-3xl font-bold">Qual serviço?</h1>
-      {!list.length && <p className="text-lg">Nenhum serviço disponível para agendamento no tablet. Fale com a recepção.</p>}
-      <div className="grid gap-3 sm:grid-cols-2">
-        {list.map((s) => (
-          <Big key={s.id} onClick={() => onPick(s)} className="bg-[#ffffff12]">
-            <div className="text-xl font-bold">{s.name}</div>
-            <div className="text-[#ffffff99]">{s.durationMin} min{s.priceCents > 0 ? ` · ${brl(s.priceCents)}` : ""}</div>
-          </Big>
-        ))}
-      </div>
-    </div>
-  );
-}
-
-function DayPicker({ onPick, pending }: { onPick: (d: string) => void; pending: boolean }) {
-  const [days, setDays] = useState<string[]>([]);
-  useEffect(() => { void servicesAction().then((r) => r.ok && setDays(r.data.days)); }, []);
-  return (
-    <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-      {days.map((d, i) => <Big key={d} disabled={pending} onClick={() => onPick(d)} className="bg-[#ffffff12] text-center text-xl font-semibold">{dayLabel(d, i)}</Big>)}
-      {pending && <p className="col-span-full text-lg text-[#ffffff99]">Consultando horários livres…</p>}
     </div>
   );
 }

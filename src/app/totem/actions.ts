@@ -70,27 +70,44 @@ export async function cancelPaymentAction(paymentId: string) {
   return kiosk((d) => cancelPayment(z.string().uuid().parse(paymentId), d.id));
 }
 
-/** Serviços da unidade já ligados ao AppBarber (sem isso não dá para agendar lá). */
-export async function servicesAction() {
+/** Catálogo da unidade já ligado ao AppBarber: serviços, profissionais (com foto) e próximos 7 dias. */
+export async function catalogAction() {
   return kiosk(async (d) => {
-    const services = await prisma.service.findMany({ where: { unitId: d.unitId, active: true, appbarberId: { not: null } }, orderBy: { name: "asc" }, select: { id: true, name: true, durationMin: true, priceCents: true } });
+    const [services, pros] = await Promise.all([
+      prisma.service.findMany({ where: { unitId: d.unitId, active: true, appbarberId: { not: null } }, orderBy: { name: "asc" }, select: { id: true, name: true, durationMin: true, priceCents: true } }),
+      prisma.professional.findMany({ where: { unitId: d.unitId, active: true, appbarberId: { not: null } }, orderBy: { name: "asc" }, select: { id: true, name: true, photoUrl: true, services: { select: { serviceId: true } } } }),
+    ]);
     const today = todayStr(d.unit.timezone);
-    return { services, days: Array.from({ length: 7 }, (_, i) => addDaysStr(today, i)) };
+    return {
+      services,
+      professionals: pros.map((p) => ({ id: p.id, name: p.name, photoUrl: p.photoUrl, serviceIds: p.services.map((x) => x.serviceId) })),
+      days: Array.from({ length: 7 }, (_, i) => addDaysStr(today, i)),
+    };
   });
 }
 
-export async function slotsAction(serviceId: string, dateStr: string) {
+const ids = z.array(z.string().uuid()).min(1, "Escolha ao menos um serviço.").max(5, "Escolha no máximo 5 serviços.");
+
+/**
+ * Horários livres no AppBarber. Com vários serviços, consulta pelo mais longo; o AppBarber
+ * confere de novo ao agendar e recusa se o horário não comportar todos.
+ */
+export async function slotsAction(serviceIds: string[], dateStr: string, professionalId: string | null) {
   return kiosk(async (d) => {
-    const rows = await listAppBarberSlots({ unitId: d.unitId, serviceId: z.string().uuid().parse(serviceId), dateStr: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).parse(dateStr) });
-    return rows.filter((r) => r.slots.length).map((r) => ({ professionalId: r.professionalId, professionalName: r.professionalName, slots: r.slots.slice(0, 40) }));
+    const list = await prisma.service.findMany({ where: { id: { in: ids.parse(serviceIds) }, unitId: d.unitId, active: true } });
+    if (!list.length) throw new TotemError("Serviço inválido.");
+    const longest = list.reduce((a, b) => (b.durationMin > a.durationMin ? b : a));
+    const pro = professionalId ? z.string().uuid().parse(professionalId) : null;
+    const rows = await listAppBarberSlots({ unitId: d.unitId, serviceId: longest.id, dateStr: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).parse(dateStr), professionalId: pro });
+    return rows.filter((r) => r.slots.length).map((r) => ({ professionalId: r.professionalId, professionalName: r.professionalName, slots: r.slots.slice(0, 60) }));
   });
 }
 
 /** Agenda no AppBarber. Só responde sucesso depois que o AppBarber devolve o código do agendamento. */
-export async function bookAction(input: { phone: string; name: string; serviceId: string; professionalId: string; startsAt: string }) {
+export async function bookAction(input: { phone: string; name: string; serviceIds: string[]; professionalId: string; startsAt: string }) {
   return kiosk(async (d) => {
     const phone = parseKioskPhone(String(input.phone ?? ""));
-    const serviceId = z.string().uuid().parse(input.serviceId);
+    const [serviceId, ...extraServiceIds] = ids.parse(input.serviceIds);
     const professionalId = z.string().uuid().parse(input.professionalId);
     const startsAt = new Date(z.string().datetime().parse(input.startsAt));
     const name = String(input.name ?? "").replace(/\s+/g, " ").trim().slice(0, 80);
@@ -100,7 +117,7 @@ export async function bookAction(input: { phone: string; name: string; serviceId
       if (name.length < 2) throw new TotemError("Digite seu nome para agendar.");
       client = await prisma.client.create({ data: { organizationId: d.organizationId, unitId: d.unitId, name, phone: e164 } });
     }
-    const appt = await createAppointment({ unitId: d.unitId, clientId: client.id, professionalId, serviceId, startsAt, source: "TOTEM", actor: { type: "SISTEMA" }, notes: "agendado no tablet da unidade" });
-    return { professional: appt.professional.name, service: appt.service.name, startsAt: appt.startsAt.toISOString(), code: appt.appbarberId };
+    const appt = await createAppointment({ unitId: d.unitId, clientId: client.id, professionalId, serviceId, extraServiceIds, startsAt, source: "TOTEM", actor: { type: "SISTEMA" }, notes: "agendado no tablet da unidade" });
+    return { professional: appt.professional.name, startsAt: appt.startsAt.toISOString(), code: appt.appbarberId };
   });
 }

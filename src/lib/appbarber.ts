@@ -171,7 +171,9 @@ const toCents = (v: string | number | null | undefined) => Math.round(Number(Str
 const clockToMin = (t: string) => { const [h, m] = t.split(":").map(Number); return h * 60 + (m || 0); };
 
 type AbService = { service_code: number; service_description: string; service_interval: number; service_value: string | null };
-type AbEmployee = { employee_code: number; employee_name: string; employee_nickname?: string | null };
+type AbEmployee = { employee_code: number; employee_name: string; employee_nickname?: string | null; employee_image?: string | null };
+/** Só aceita foto em HTTPS (o totem exibe direto no navegador). */
+const safePhoto = (u: string | null | undefined) => (u && /^https:\/\/[^\s"'<>]+$/i.test(u) && u.length < 500 ? u : null);
 type AbAvailability = AbEmployee & { available?: { scheduling_time: string; scheduling_value?: number | null }[] };
 type AbCreated = { appointment_codes?: number[]; appointment_code?: number | string | null; error?: number; error_code?: number | null; result?: string | null; confirmation_link?: string | null };
 type AbClient = {
@@ -515,7 +517,7 @@ export const appBarber = {
     for (const e of employees) {
       const name = safeText(e.employee_nickname || e.employee_name || `Profissional ${e.employee_code}`, 120).replace(/^\d+\s*-\s*/, "");
       const existing = await prisma.professional.findFirst({ where: { unitId, OR: [{ appbarberId: String(e.employee_code) }, { name: { equals: name, mode: "insensitive" }, appbarberId: null }] } });
-      const data = { name: await uniqueName("professional", unitId, name, e.employee_code, existing?.id), active: true, appbarberId: String(e.employee_code) };
+      const data = { name: await uniqueName("professional", unitId, name, e.employee_code, existing?.id), active: true, appbarberId: String(e.employee_code), photoUrl: safePhoto(e.employee_image) };
       const row = existing ? await prisma.professional.update({ where: { id: existing.id }, data }) : await prisma.professional.create({ data: { ...data, unitId } });
       proIds.set(e.employee_code, row.id);
     }
@@ -551,6 +553,8 @@ export const appBarber = {
   async createAppointment(p: {
     organizationId: string; unitId: string; professionalAppbarberId: string | null; serviceAppbarberId: string | null;
     durationMin: number; localDateTime: string; clientName: string; clientPhone: string; observation?: string;
+    /** Serviços adicionais no mesmo atendimento (o AppBarber aceita vários em services[]). */
+    extraServices?: { appbarberId: string; durationMin: number }[];
   }): Promise<{ id: string; confirmationLink: string | null }> {
     const unit = await unitWithCode(p.unitId);
     if (!p.professionalAppbarberId || !p.serviceAppbarberId) {
@@ -566,7 +570,7 @@ export const appBarber = {
         observation: safeText(p.observation ?? "Agendado pelo WhatsApp (SEU ELIZES IA)"),
         start_date: p.localDateTime,
         professionals: [{ professional_code: Number(p.professionalAppbarberId) }],
-        services: [{ service_code: Number(p.serviceAppbarberId), duration: p.durationMin }],
+        services: [{ service_code: Number(p.serviceAppbarberId), duration: p.durationMin }, ...(p.extraServices ?? []).map((x) => ({ service_code: Number(x.appbarberId), duration: x.durationMin }))],
       },
     });
     const code = data?.appointment_codes?.[0] ?? (data?.appointment_code != null ? String(data.appointment_code).split(",")[0] : null);

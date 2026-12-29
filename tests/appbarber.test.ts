@@ -37,7 +37,7 @@ async function setup() {
     { service_code: 102, service_description: "Barba", service_interval: 20, service_value: "25.00", service_charge_type: "Igual a", item_type: 1 },
   ]);
   routes["GET /v1/professional-list"] = ok([
-    { employee_code: 42, employee_name: "Matheus Lima", employee_nickname: "1 - Matheus", employee_image: null, error: 0 },
+    { employee_code: 42, employee_name: "Matheus Lima", employee_nickname: "1 - Matheus", employee_image: "https://s3-sa-east-1.amazonaws.com/img-appbarber/matheus.png", error: 0 },
     { employee_code: 43, employee_name: "William Souza", employee_nickname: "William", employee_image: null, error: 0 },
   ]);
   routes["GET /v1/professionals"] = (c) => ok(c.query.get("service_code") === "101"
@@ -94,6 +94,22 @@ describe("AppBarber — horários e agendamento", () => {
       customer_phone: 5585999990001, customer_name: "[TESTE] João Silva", establishment_code: 90, start_date: `${WED} 14:30`,
       professionals: [{ professional_code: 42 }], services: [{ service_code: 101, duration: 30 }],
     });
+  });
+
+  it("totem: vários serviços no mesmo horário vão juntos no services[] e a foto do profissional é guardada", async () => {
+    const f = await setup();
+    await appBarber.syncCatalog(f.organizationId, f.unit.id);
+    const [corte, barba, pro, william] = await Promise.all([
+      prisma.service.findFirstOrThrow({ where: { appbarberId: "101" } }), prisma.service.findFirstOrThrow({ where: { appbarberId: "102" } }),
+      prisma.professional.findFirstOrThrow({ where: { appbarberId: "42" } }), prisma.professional.findFirstOrThrow({ where: { appbarberId: "43" } }),
+    ]);
+    expect(pro.photoUrl).toBe("https://s3-sa-east-1.amazonaws.com/img-appbarber/matheus.png");
+    expect(william.photoUrl).toBeNull();
+    routes["POST /v1/appointments"] = ok({ appointment_code: 777, appointment_codes: [777], error: 0 }, 201);
+    const appt = await createAppointment({ unitId: f.unit.id, clientId: f.client.id, professionalId: william.id, serviceId: corte.id, extraServiceIds: [barba.id], startsAt: at(WED, "14:30"), source: "TOTEM", actor: { type: "SISTEMA" }, notes: "agendado no tablet", now: NOW });
+    expect(calls.find((c) => c.method === "POST")!.body).toMatchObject({ services: [{ service_code: 101, duration: 30 }, { service_code: 102, duration: 20 }], observation: "Totem: agendado no tablet" });
+    expect(appt.endsAt.getTime() - appt.startsAt.getTime()).toBe(50 * 60000);
+    expect(appt.estimatedCents).toBe(7000);
   });
 
   it("choque de horário (422, errorCode 2xxxx): nada é gravado e a IA não confirma", async () => {

@@ -236,6 +236,8 @@ model Professional {
   active      Boolean  @default(true)
   commissionPct Decimal? @db.Decimal(5, 2)
   appbarberId String?
+  /// Foto vinda do AppBarber (employee_image), usada no totem
+  photoUrl    String?
   createdAt   DateTime @default(now()) @db.Timestamptz
   updatedAt   DateTime @updatedAt @db.Timestamptz
 
