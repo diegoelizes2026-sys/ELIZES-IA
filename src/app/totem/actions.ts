@@ -104,9 +104,11 @@ export async function slotsAction(serviceIds: string[], dateStr: string, profess
 }
 
 /** Agenda no AppBarber. Só responde sucesso depois que o AppBarber devolve o código do agendamento. */
-export async function bookAction(input: { phone: string; name: string; serviceIds: string[]; professionalId: string; startsAt: string }) {
+export async function bookAction(input: { phone: string; name: string; serviceIds: string[]; professionalId: string; startsAt: string; notes?: string; quiet?: boolean }) {
   return kiosk(async (d) => {
     const phone = parseKioskPhone(String(input.phone ?? ""));
+    const obs = String(input.notes ?? "").replace(/[\u0000-\u001f<>]/g, " ").replace(/\s+/g, " ").trim().slice(0, 200);
+    const notes = ["agendado no tablet da unidade", input.quiet ? "cliente prefere não conversar durante o atendimento" : "", obs ? `obs.: ${obs}` : ""].filter(Boolean).join("; ");
     const [serviceId, ...extraServiceIds] = ids.parse(input.serviceIds);
     const professionalId = z.string().uuid().parse(input.professionalId);
     const startsAt = new Date(z.string().datetime().parse(input.startsAt));
@@ -117,7 +119,7 @@ export async function bookAction(input: { phone: string; name: string; serviceId
       if (name.length < 2) throw new TotemError("Digite seu nome para agendar.");
       client = await prisma.client.create({ data: { organizationId: d.organizationId, unitId: d.unitId, name, phone: e164 } });
     }
-    const appt = await createAppointment({ unitId: d.unitId, clientId: client.id, professionalId, serviceId, extraServiceIds, startsAt, source: "TOTEM", actor: { type: "SISTEMA" }, notes: "agendado no tablet da unidade" });
+    const appt = await createAppointment({ unitId: d.unitId, clientId: client.id, professionalId, serviceId, extraServiceIds, startsAt, source: "TOTEM", actor: { type: "SISTEMA" }, notes });
     return { professional: appt.professional.name, startsAt: appt.startsAt.toISOString(), code: appt.appbarberId };
   });
 }

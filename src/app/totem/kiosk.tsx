@@ -30,6 +30,10 @@ const dayParts = (d: string) => {
   return { week: WEEK[new Date(Date.UTC(y, m - 1, dd)).getUTCDay()], date: `${String(dd).padStart(2, "0")}/${MONTH[m - 1]}` };
 };
 const dayLong = (d: string) => { const p = dayParts(d); return `${p.week.charAt(0)}${p.week.slice(1).toLowerCase()} ${p.date.toLowerCase()}`; };
+const MONTH_FULL = ["Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho", "Julho", "Agosto", "Setembro", "Outubro", "Novembro", "Dezembro"];
+const WEEK_FULL = ["Domingo", "Segunda", "Terça", "Quarta", "Quinta", "Sexta", "Sábado"];
+const ymd = (d: string) => { const [y, m, dd] = d.split("-").map(Number); return { y: y!, m: m!, d: dd!, dow: new Date(Date.UTC(y!, m! - 1, dd!)).getUTCDay() }; };
+const addMin = (hhmm: string, min: number) => { const [h, m] = hhmm.split(":").map(Number); const t = h! * 60 + m! + min; return `${String(Math.floor(t / 60) % 24).padStart(2, "0")}:${String(t % 60).padStart(2, "0")}`; };
 const fmtPhone = (p: string) => {
   const d = p.replace(/\D/g, "").slice(0, 11);
   if (d.length <= 2) return d ? `(${d}` : "";
@@ -151,13 +155,16 @@ export function Kiosk({ paired, unitName, hours }: { paired: boolean; unitName: 
   const [day, setDay] = useState<string | null>(null);
   const [slots, setSlots] = useState<ProSlots[] | null>(null);
   const [period, setPeriod] = useState<string>("manha");
+  const [obs, setObs] = useState("");
+  const [obsOpen, setObsOpen] = useState(false);
+  const [quiet, setQuiet] = useState(false);
   const [pick, setPick] = useState<{ startsAt: string; time: string; professionalId: string; professionalName: string } | null>(null);
   const idle = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const reset = useCallback(() => {
     setScreen((cur) => (cur.s === "pair" ? cur : { s: "home" }));
     setPhone(""); setClient(null); setName(""); setError(null);
-    setPro(undefined); setServiceIds([]); setDay(null); setSlots(null); setPick(null);
+    setPro(undefined); setServiceIds([]); setDay(null); setSlots(null); setPick(null); setObs(""); setObsOpen(false); setQuiet(false);
   }, []);
 
   // Volta ao início depois de 90 s sem toque (menos durante um pagamento em andamento).
@@ -189,13 +196,25 @@ export function Kiosk({ paired, unitName, hours }: { paired: boolean; unitName: 
   const refreshClient = async () => { const r = await lookupAction(phone); if (r.ok) setClient(r.data); };
   const choose = (intent: Intent) => (client ? afterLookup(intent) : go({ s: "phone", intent }));
 
-  const loadDay = (d: string) => {
-    setDay(d); setSlots(null); setPick(null);
-    start(async () => handle(await slotsAction(serviceIds, d, pro?.id ?? null), (rows) => {
+  const loadDay = (d: string, ids: string[] = serviceIds, keep?: string) => {
+    setDay(d); setSlots(null); if (!keep) setPick(null);
+    start(async () => handle(await slotsAction(ids, d, pro?.id ?? null), (rows) => {
       setSlots(rows);
       const times = rows.flatMap((r) => r.slots.map((x) => x.time));
-      setPeriod(PERIODS.find((p) => times.some(p.test))?.id ?? "manha");
+      if (keep) {
+        // Mantém o horário escolhido só se ele ainda couber com o serviço novo.
+        const r = rows.find((x) => x.slots.some((y) => y.time === keep));
+        const y = r?.slots.find((z) => z.time === keep);
+        setPick(r && y ? { ...y, professionalId: r.professionalId, professionalName: r.professionalName } : null);
+        if (!y) setError(`Com o serviço adicionado, ${keep} não cabe mais. Escolha outro horário.`);
+      } else setPeriod(PERIODS.find((p) => times.some(p.test))?.id ?? "manha");
     }));
+  };
+  const addService = (id: string) => {
+    if (!day || serviceIds.includes(id) || serviceIds.length >= 5) return;
+    const ids = [...serviceIds, id];
+    setServiceIds(ids);
+    loadDay(day, ids, pick?.time);
   };
 
   // Acompanha o pagamento: o servidor consulta o Mercado Pago a cada 3 s.
@@ -230,7 +249,7 @@ export function Kiosk({ paired, unitName, hours }: { paired: boolean; unitName: 
 
   const book = () => {
     if (!pick || !client) return;
-    start(async () => handle(await bookAction({ phone, name, serviceIds, professionalId: pick.professionalId, startsAt: pick.startsAt }), (d) => {
+    start(async () => handle(await bookAction({ phone, name, serviceIds, professionalId: pick.professionalId, startsAt: pick.startsAt, notes: obs, quiet }), (d) => {
       void refreshClient();
       go({ s: "done", title: "Agendado!", text: `${chosen.map((s) => s.name).join(" + ")} com ${d.professional}, ${dayLong(day!)} às ${pick.time}. Confirmado no sistema da barbearia.`, tone: "ok" });
     }));
@@ -375,55 +394,116 @@ export function Kiosk({ paired, unitName, hours }: { paired: boolean; unitName: 
           </>
         )}
 
-        {screen.s === "datetime" && catalog && client && (
+        {screen.s === "datetime" && catalog && client && (() => {
+          const cur = ymd(day ?? catalog.days[0]!);
+          const pickedPro = pick ? catalog.professionals.find((p) => p.id === pick.professionalId) : null;
+          const extras = services.filter((x) => !serviceIds.includes(x.id));
+          return (
           <>
-            <Title a="Selecionar" b="data e hora" />
-            <p className="-mt-3 text-lg text-[#ffffff99]">{chosen.map((s) => s.name).join(" + ")} · {totalMin} min{pro ? ` · ${pro.name}` : ""}</p>
-            <div className="flex gap-3 overflow-x-auto pb-1">
+            <div className="flex items-center justify-center gap-3 text-3xl font-black italic">
+              <CalendarDays className="h-9 w-9 text-orange-500" /> {MONTH_FULL[cur.m - 1]} {cur.y}
+            </div>
+            <div className="grid grid-cols-7 gap-1 text-center">
               {catalog.days.map((d) => {
-                const p = dayParts(d);
+                const x = ymd(d); const on = day === d;
                 return (
-                  <button key={d} type="button" onClick={() => loadDay(d)} disabled={pending}
-                    className={`min-w-24 shrink-0 rounded-2xl px-4 py-3 text-center active:scale-95 ${day === d ? "bg-gradient-to-b from-orange-500 to-amber-500 font-bold" : "border border-[#ffffff26] bg-[#ffffff0a]"}`}>
-                    <div className="text-sm">{p.week}</div><div className="text-lg">{p.date}</div>
+                  <button key={d} type="button" onClick={() => loadDay(d)} disabled={pending} className="flex flex-col items-center gap-2 active:scale-95">
+                    <span className="text-lg text-[#ffffff99]">{WEEK_FULL[x.dow]!.slice(0, 3)}</span>
+                    <span className={`flex h-16 w-16 items-center justify-center rounded-full text-3xl font-bold ${on ? "bg-gradient-to-b from-orange-400 to-orange-600 shadow-[0_0_24px_rgba(249,115,22,0.6)]" : "ring-1 ring-[#ffffff26]"}`}>{x.d}</span>
                   </button>
                 );
               })}
             </div>
-            <div className="flex gap-3">
+            <div className="flex justify-center gap-3">
               {PERIODS.map((p) => {
                 const n = times.filter((t) => p.test(t.time)).length;
                 return (
-                  <button key={p.id} type="button" onClick={() => { setPeriod(p.id); setPick(null); }}
-                    className={`rounded-full px-6 py-2 text-lg ${period === p.id ? "bg-[#ffffff] font-semibold text-[#0d0d10]" : "text-[#ffffffaa]"} ${n ? "" : "opacity-40"}`}>
+                  <button key={p.id} type="button" onClick={() => setPeriod(p.id)}
+                    className={`rounded-full px-6 py-2 text-lg ${period === p.id ? "bg-[#ffffff] font-semibold text-[#0d0d10]" : "text-[#ffffffaa] ring-1 ring-[#ffffff26]"} ${n ? "" : "opacity-40"}`}>
                     {p.label}{slots ? ` (${n})` : ""}
                   </button>
                 );
               })}
             </div>
-            {slots === null && <p className="text-xl text-[#ffffff99]">Consultando horários livres…</p>}
-            {slots && !periodTimes.length && <p className="text-xl text-[#ffffff99]">{times.length ? "Sem horários neste período. Veja os outros períodos." : "Sem horários livres neste dia. Escolha outro dia."}</p>}
-            <div className="grid grid-cols-3 gap-3 sm:grid-cols-4">
+            {slots === null && <p className="text-center text-xl text-[#ffffff99]">Consultando horários livres…</p>}
+            {slots && !periodTimes.length && <p className="text-center text-xl text-[#ffffff99]">{times.length ? "Sem horários neste período. Veja os outros períodos." : "Sem horários livres neste dia. Escolha outro dia."}</p>}
+            <div className="grid grid-cols-4 gap-3">
               {periodTimes.map((t) => (
                 <button key={t.time} type="button" onClick={() => setPick(t)}
-                  className={`rounded-2xl py-4 text-2xl font-semibold active:scale-95 ${pick?.time === t.time ? "bg-orange-500 text-[#ffffff]" : "bg-[#ffffff12]"}`}>{t.time}</button>
+                  className={`rounded-2xl py-4 text-2xl font-semibold active:scale-95 ${pick?.time === t.time ? "bg-orange-500 text-[#ffffff] shadow-[0_0_20px_rgba(249,115,22,0.5)]" : "bg-[#ffffff12] ring-1 ring-[#ffffff1a]"}`}>{t.time}</button>
               ))}
             </div>
+
             {pick && (
-              <div className="rounded-3xl bg-gradient-to-b from-[#1f1f24] to-[#121215] ring-1 ring-[#f9731640] p-5 text-xl">
-                <div>{dayLong(day!)} às <b>{pick.time}</b> com <b>{pick.professionalName}</b></div>
-                <div className="text-[#ffffff99]">{chosen.map((s) => s.name).join(" + ")}{totalCents ? ` · ${brl(totalCents)}` : ""}</div>
+              <div className="space-y-4 rounded-[28px] bg-[#f4f4f5] p-5 text-[#18181b] shadow-2xl">
+                <div className="flex items-center gap-4 border-b border-[#d4d4d8] pb-4">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src="/logo.png" alt="" className="h-14 w-14 rounded-full bg-[#0b0b0d] object-contain p-1" />
+                  <div>
+                    <div className="text-xl font-bold uppercase leading-tight">{unit ?? "Seu Elizes"}</div>
+                    <div className="text-lg text-[#71717a]">{WEEK_FULL[cur.dow]}, {cur.d} {MONTH[cur.m - 1]!.toLowerCase()} {cur.y}</div>
+                  </div>
+                </div>
+                <div className="relative rounded-2xl bg-[#ffffff] p-5 shadow-md">
+                  <button type="button" onClick={() => go({ s: "services" })} className="absolute -top-4 right-4 rounded-full bg-orange-100 px-5 py-2 text-lg font-semibold text-orange-700 ring-1 ring-orange-300 active:scale-95">Alterar serviço</button>
+                  <div className="flex gap-4">
+                    <div className="min-w-0 flex-1 space-y-2">
+                      {chosen.map((x) => <div key={x.id} className="flex items-center gap-3 text-2xl font-bold uppercase leading-tight"><SvcIcon name={x.name} size="h-10 w-10" />{x.name}</div>)}
+                      <div className="flex items-center gap-3 text-xl text-[#52525b]">
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img src={pickedPro?.photoUrl || "/totem/barbeiro.webp"} alt="" className="h-10 w-10 rounded-full object-cover" referrerPolicy="no-referrer" />
+                        {pro ? pick.professionalName : `Sem preferência · ${pick.professionalName}`}
+                      </div>
+                      <div className="flex flex-wrap items-baseline justify-between gap-2 pt-1">
+                        <span className="text-2xl font-bold text-emerald-600">{brl(totalCents)}</span>
+                        <span className="text-xl">{pick.time} - {addMin(pick.time, totalMin)} ({totalMin} min)</span>
+                      </div>
+                    </div>
+                    <div className="flex w-20 shrink-0 flex-col items-center justify-center border-l border-[#e4e4e7] pl-3">
+                      <span className="text-5xl font-black">{cur.d}</span><span className="text-xl text-[#71717a]">{MONTH[cur.m - 1]}</span>
+                    </div>
+                  </div>
+                </div>
+                {extras.length > 0 && serviceIds.length < 5 && (
+                  <div className="space-y-2">
+                    <div className="flex items-center gap-2 text-xl font-semibold"><span className="flex h-6 w-6 items-center justify-center rounded-full ring-2 ring-[#18181b] text-base">+</span> Aproveite e adicione</div>
+                    <div className="-mx-1 flex gap-3 overflow-x-auto px-1 pb-2">
+                      {extras.map((x) => (
+                        <button key={x.id} type="button" disabled={pending} onClick={() => addService(x.id)}
+                          className="flex w-60 shrink-0 flex-col gap-2 rounded-2xl bg-[#ffffff] p-4 text-left shadow-md active:scale-95 disabled:opacity-50">
+                          <div className="flex items-center gap-3">
+                            <SvcIcon name={x.name} size="h-11 w-11" />
+                            <span className="line-clamp-2 flex-1 text-lg font-semibold leading-tight">{x.name}</span>
+                            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-orange-500 text-2xl font-bold text-[#ffffff]">+</span>
+                          </div>
+                          <span className="text-lg font-bold text-emerald-600">{x.priceCents ? brl(x.priceCents) : `${x.durationMin} min`}</span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+                <button type="button" onClick={() => setQuiet((q) => !q)} className="flex w-full items-center justify-between gap-4 rounded-2xl bg-orange-50 px-5 py-4 text-left text-xl text-orange-800 ring-1 ring-orange-300">
+                  Não quero conversar durante o atendimento
+                  <span className={`flex h-9 w-16 shrink-0 items-center rounded-full p-1 transition ${quiet ? "justify-end bg-orange-500" : "justify-start bg-[#d4d4d8]"}`}><span className="h-7 w-7 rounded-full bg-[#ffffff] shadow" /></span>
+                </button>
+                <div>
+                  <button type="button" onClick={() => setObsOpen((o) => !o)} className="flex w-full items-center justify-between py-2 text-xl">
+                    <span>💬 Alguma observação?</span><span className={`transition ${obsOpen ? "rotate-180" : ""}`}>⌄</span>
+                  </button>
+                  {obsOpen && <textarea value={obs} onChange={(e) => setObs(e.target.value)} maxLength={200} rows={2} placeholder="Ex.: degradê baixo, chego 5 min antes…" className="w-full rounded-2xl bg-[#ffffff] px-4 py-3 text-xl outline-none ring-1 ring-[#d4d4d8] focus:ring-2 focus:ring-orange-400" />}
+                </div>
                 {!client.known && (
-                  <label className="mt-4 block space-y-2">
-                    <span className="text-lg">Seu nome</span>
-                    <input value={name} onChange={(e) => setName(e.target.value)} maxLength={80} className="w-full rounded-2xl bg-[#ffffff14] px-5 py-4 text-2xl outline-none focus:ring-2 focus:ring-orange-400" />
+                  <label className="block space-y-2">
+                    <span className="text-xl font-semibold">Seu nome</span>
+                    <input value={name} onChange={(e) => setName(e.target.value)} maxLength={80} className="w-full rounded-2xl bg-[#ffffff] px-5 py-4 text-2xl outline-none ring-1 ring-[#d4d4d8] focus:ring-2 focus:ring-orange-400" />
                   </label>
                 )}
               </div>
             )}
-            <BottomBar label={pending && pick ? "AGENDANDO…" : "AGENDAR AGORA"} disabled={!pick || pending || (!client.known && name.trim().length < 2)} onClick={book} />
+            <BottomBar label={pending && pick ? "AGENDANDO…" : pick ? "CONFIRMAR AGENDAMENTO" : "ESCOLHA UM HORÁRIO"} disabled={!pick || pending || (!client.known && name.trim().length < 2)} onClick={book} />
           </>
-        )}
+          );
+        })()}
 
         {screen.s === "invoices" && client && (
           <div className="space-y-4 pb-8">

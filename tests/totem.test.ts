@@ -137,6 +137,18 @@ describe("totem com AppBarber e Mercado Pago", () => {
     expect(hist.query.get("end_date")).toBe(addDaysStr(todayStr("America/Fortaleza"), 30));
   });
 
+  it("consulta: horário marcado pelo sistema aparece mesmo se o histórico do AppBarber não devolver", async () => {
+    const f = await setup();
+    routes["/v1/appointments/history"] = ab([]);
+    const startsAt = new Date(Date.now() + 2 * 86400000);
+    await prisma.appointment.create({ data: { unitId: f.unit.id, clientId: f.client.id, professionalId: f.pro.id, serviceId: f.service.id, startsAt, endsAt: new Date(startsAt.getTime() + 50 * 60000), estimatedCents: 7000, source: "TOTEM", appbarberId: "8888", notes: "agendado no tablet · Também: [TESTE] Barba" } });
+    await prisma.appointment.create({ data: { unitId: f.unit.id, clientId: f.client.id, professionalId: f.pro.id, serviceId: f.service.id, startsAt: new Date(startsAt.getTime() + 3600000), endsAt: new Date(startsAt.getTime() + 5400000), estimatedCents: 4000, status: "CANCELADO", appbarberId: "8889" } });
+    await prisma.appointment.create({ data: { unitId: f.unit.id, clientId: f.client2.id, professionalId: f.pro2.id, serviceId: f.service.id, startsAt, endsAt: new Date(startsAt.getTime() + 1800000), estimatedCents: 4000, appbarberId: "8890" } });
+    const r = await lookupClient(f.ctx, PHONE);
+    expect(r.appointments.map((a) => a.code)).toEqual(["8888"]);
+    expect(r.appointments[0]).toMatchObject({ service: "[TESTE] Corte + [TESTE] Barba", professional: "[TESTE] Barbeiro 1", valueCents: 7000, today: false });
+  });
+
   it("check-in: status 3 no AppBarber uma única vez; agendamento de outro celular é recusado", async () => {
     const { ctx } = await setup();
     await expect(checkIn(ctx, PHONE, "777")).rejects.toThrow(/não encontrado/);

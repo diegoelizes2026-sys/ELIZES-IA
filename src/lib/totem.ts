@@ -140,7 +140,17 @@ export async function lookupClient(device: TotemDeviceCtx, rawPhone: string) {
     }),
     prisma.client.findFirst({ where: { organizationId: unit.organizationId, OR: [{ phone: `55${phone}` }, { phone }] }, select: { name: true } }),
   ]);
-  const list = groupAppointments(appts, phone, today);
+  const fromAb = groupAppointments(appts, phone, today);
+  // Horários marcados por este sistema (totem/IA) com código do AppBarber: entram mesmo se o histórico do AppBarber não os devolver.
+  const mine = await localAppointments(unit, phone, today);
+  const list = [...fromAb, ...mine.filter((m) => !fromAb.some((a) => a.code === m.code))].sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time));
+  // Diagnóstico sem dados pessoais (aparece nos logs do servidor).
+  console.info("[totem] busca", JSON.stringify({
+    unidade: unit.appbarberCode, linhasAppBarber: appts.length, doCelular: fromAb.length, doSistema: mine.length,
+    comFinal: appts.filter((r) => phoneWithoutDdi(r.client_phone ?? "").slice(-4) === phone.slice(-4)).length,
+    semTelefone: appts.filter((r) => !r.client_phone).length,
+    datas: appts.length ? [appts[0]?.scheduling_start?.slice(0, 10), appts[appts.length - 1]?.scheduling_start?.slice(0, 10)] : [],
+  }));
   const marks = list.length
     ? await prisma.totemRequest.findMany({ where: { unitId: unit.id, appointmentCode: { in: list.map((a) => a.code) } }, select: { appointmentCode: true, kind: true } })
     : [];
@@ -162,12 +172,32 @@ export async function lookupClient(device: TotemDeviceCtx, rawPhone: string) {
   };
 }
 
+/** Agendamentos futuros criados por este sistema para o celular (têm o código do AppBarber). */
+async function localAppointments(unit: TotemDeviceCtx["unit"], phone: string, today: string) {
+  const start = new Date(`${today}T00:00:00-03:00`);
+  const rows = await prisma.appointment.findMany({
+    where: {
+      unitId: unit.id, appbarberId: { not: null }, startsAt: { gte: start }, status: { in: ["AGENDADO", "CONFIRMADO"] },
+      client: { OR: [{ phone: `55${phone}` }, { phone }] },
+    },
+    include: { professional: { select: { name: true } }, service: { select: { name: true } } },
+    orderBy: { startsAt: "asc" }, take: 20,
+  });
+  return rows.map((r) => {
+    const parts = new Intl.DateTimeFormat("en-CA", { timeZone: unit.timezone, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).formatToParts(r.startsAt);
+    const g = (t: string) => parts.find((x) => x.type === t)?.value ?? "";
+    const date = `${g("year")}-${g("month")}-${g("day")}`;
+    const extra = r.notes?.match(/Também: ([^·]+)/)?.[1]?.trim();
+    return { code: r.appbarberId!, date, time: `${g("hour")}:${g("minute")}`, professional: r.professional.name, service: extra ? `${r.service.name} + ${extra.replace(/, /g, " + ")}` : r.service.name, valueCents: r.estimatedCents, today: date === today };
+  });
+}
+
 /** Rebusca o agendamento no AppBarber e confere que é do telefone informado (nada vem do navegador sem conferência). */
 async function ownAppointment(device: TotemDeviceCtx, phone: string, code: string) {
   const unit = device.unit;
   const today = todayStr(unit.timezone);
   const rows = await appBarber.appointmentsInRange(unit.organizationId, unit.id, today, addDaysStr(today, 30), 1);
-  const appt = groupAppointments(rows, phone, today).find((a) => a.code === code);
+  const appt = groupAppointments(rows, phone, today).find((a) => a.code === code) ?? (await localAppointments(unit, phone, today)).find((a) => a.code === code);
   if (!appt) throw new TotemError("Agendamento não encontrado para este celular.");
   return appt;
 }
