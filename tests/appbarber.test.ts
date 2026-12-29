@@ -33,15 +33,15 @@ async function setup() {
   await saveIntegration(f.organizationId, "APPBARBER", {}, { apiKey: "ab-chave-secreta" });
   await prisma.unit.update({ where: { id: f.unit.id }, data: { agendaSource: "APPBARBER", appbarberCode: 90, settings: { minLeadMin: 0, maxDaysAhead: 60 } } });
   routes["GET /v1/services"] = ok([
-    { service_code: 101, service_description: "Corte Masculino", service_interval: 30, service_value: "45.00", service_charge_type: "Igual a", item_type: 1 },
-    { service_code: 102, service_description: "Barba", service_interval: 20, service_value: "25.00", service_charge_type: "Igual a", item_type: 1 },
+    { service_code: 101, service_description: "Corte Masculino", service_interval: 30, service_value: "45.00", service_charge_type: "Igual a", item_type: 1, service_image: "https://s3-sa-east-1.amazonaws.com/img-appbarber/corte.png" },
+    { service_code: 102, service_description: "Barba", service_interval: 20, service_value: "25.00", service_charge_type: "Igual a", item_type: 1, service_image: "javascript:alert(1)" },
   ]);
   routes["GET /v1/professional-list"] = ok([
     { employee_code: 42, employee_name: "Matheus Lima", employee_nickname: "1 - Matheus", employee_image: "https://s3-sa-east-1.amazonaws.com/img-appbarber/matheus.png", error: 0 },
     { employee_code: 43, employee_name: "William Souza", employee_nickname: "William", employee_image: null, error: 0 },
   ]);
   routes["GET /v1/professionals"] = (c) => ok(c.query.get("service_code") === "101"
-    ? [{ employee_code: 42, employee_name: "Matheus Lima" }, { employee_code: 43, employee_name: "William Souza" }]
+    ? [{ employee_code: 42, employee_name: "Matheus Lima" }, { employee_code: 43, employee_name: "William Souza", employee_image: "https://s3-sa-east-1.amazonaws.com/img-appbarber/william.png" }]
     : [{ employee_code: 43, employee_name: "William Souza" }])();
   return f;
 }
@@ -104,7 +104,10 @@ describe("AppBarber — horários e agendamento", () => {
       prisma.professional.findFirstOrThrow({ where: { appbarberId: "42" } }), prisma.professional.findFirstOrThrow({ where: { appbarberId: "43" } }),
     ]);
     expect(pro.photoUrl).toBe("https://s3-sa-east-1.amazonaws.com/img-appbarber/matheus.png");
-    expect(william.photoUrl).toBeNull();
+    // William vem sem foto na lista geral, mas com foto na lista por serviço.
+    expect(william.photoUrl).toBe("https://s3-sa-east-1.amazonaws.com/img-appbarber/william.png");
+    expect(corte.imageUrl).toBe("https://s3-sa-east-1.amazonaws.com/img-appbarber/corte.png");
+    expect(barba.imageUrl).toBeNull(); // só HTTPS
     routes["POST /v1/appointments"] = ok({ appointment_code: 777, appointment_codes: [777], error: 0 }, 201);
     const appt = await createAppointment({ unitId: f.unit.id, clientId: f.client.id, professionalId: william.id, serviceId: corte.id, extraServiceIds: [barba.id], startsAt: at(WED, "14:30"), source: "TOTEM", actor: { type: "SISTEMA" }, notes: "agendado no tablet", now: NOW });
     expect(calls.find((c) => c.method === "POST")!.body).toMatchObject({ services: [{ service_code: 101, duration: 30 }, { service_code: 102, duration: 20 }], observation: "Totem: agendado no tablet" });

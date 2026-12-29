@@ -49,9 +49,11 @@ const serviceIcon = (name: string) => {
   if (/lav|hidrat|selag|relax|progress|botox|tratamento|luzes|platin|pigment|tint/.test(n)) return "/totem/svc-lavagem.webp";
   return "/totem/svc-corte.webp";
 };
-const SvcIcon = ({ name, size = "h-12 w-12" }: { name: string; size?: string }) => (
+/** Imagem do serviço cadastrada no AppBarber; sem ela (ou se não carregar), o ícone do totem. */
+const SvcIcon = ({ name, img, size = "h-12 w-12" }: { name: string; img?: string | null; size?: string }) => (
   // eslint-disable-next-line @next/next/no-img-element
-  <img src={serviceIcon(name)} alt="" className={`${size} shrink-0 rounded-xl`} />
+  <img src={img || serviceIcon(name)} alt="" referrerPolicy="no-referrer" onError={(e) => { const el = e.currentTarget; if (!el.src.includes("/totem/svc-")) el.src = serviceIcon(name); }}
+    className={`${size} shrink-0 rounded-xl bg-[#0b0b0d] object-cover`} />
 );
 const PERIODS = [
   { id: "manha", label: "Manhã", test: (t: string) => t < "12:00" },
@@ -379,7 +381,7 @@ export function Kiosk({ paired, unitName, hours }: { paired: boolean; unitName: 
                 return (
                   <button key={s.id} type="button" onClick={() => setServiceIds((ids) => on ? ids.filter((x) => x !== s.id) : ids.length >= 5 ? ids : [...ids, s.id])}
                     className={`flex w-full items-center justify-between gap-4 rounded-3xl px-6 py-4 text-left active:scale-[0.99] ${on ? "bg-orange-500/15 ring-2 ring-orange-400" : "bg-gradient-to-b from-[#1f1f24] to-[#121215] ring-1 ring-[#f9731640]"}`}>
-                    <SvcIcon name={s.name} size="h-14 w-14" />
+                    <SvcIcon name={s.name} img={s.imageUrl} size="h-14 w-14" />
                     <div className="flex-1">
                       <div className="text-xl font-semibold">{s.name}</div>
                       <div className="text-[#ffffff99]">{s.durationMin} min{s.priceCents > 0 ? ` · ${brl(s.priceCents)}` : ""}</div>
@@ -448,7 +450,7 @@ export function Kiosk({ paired, unitName, hours }: { paired: boolean; unitName: 
                   <button type="button" onClick={() => go({ s: "services" })} className="absolute -top-4 right-4 rounded-full bg-orange-100 px-5 py-2 text-lg font-semibold text-orange-700 ring-1 ring-orange-300 active:scale-95">Alterar serviço</button>
                   <div className="flex gap-4">
                     <div className="min-w-0 flex-1 space-y-2">
-                      {chosen.map((x) => <div key={x.id} className="flex items-center gap-3 text-2xl font-bold uppercase leading-tight"><SvcIcon name={x.name} size="h-10 w-10" />{x.name}</div>)}
+                      {chosen.map((x) => <div key={x.id} className="flex items-center gap-3 text-2xl font-bold uppercase leading-tight"><SvcIcon name={x.name} img={x.imageUrl} size="h-10 w-10" />{x.name}</div>)}
                       <div className="flex items-center gap-3 text-xl text-[#52525b]">
                         {/* eslint-disable-next-line @next/next/no-img-element */}
                         <img src={pickedPro?.photoUrl || "/totem/barbeiro.webp"} alt="" className="h-10 w-10 rounded-full object-cover" referrerPolicy="no-referrer" />
@@ -472,7 +474,7 @@ export function Kiosk({ paired, unitName, hours }: { paired: boolean; unitName: 
                         <button key={x.id} type="button" disabled={pending} onClick={() => addService(x.id)}
                           className="flex w-60 shrink-0 flex-col gap-2 rounded-2xl bg-[#ffffff] p-4 text-left shadow-md active:scale-95 disabled:opacity-50">
                           <div className="flex items-center gap-3">
-                            <SvcIcon name={x.name} size="h-11 w-11" />
+                            <SvcIcon name={x.name} img={x.imageUrl} size="h-11 w-11" />
                             <span className="line-clamp-2 flex-1 text-lg font-semibold leading-tight">{x.name}</span>
                             <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-orange-500 text-2xl font-bold text-[#ffffff]">+</span>
                           </div>
@@ -528,7 +530,7 @@ export function Kiosk({ paired, unitName, hours }: { paired: boolean; unitName: 
               <ul className="divide-y divide-dashed divide-[#a1a1aa]">
                 {screen.invoice.items.map((i, k) => (
                   <li key={k} className="flex items-center justify-between gap-4 py-3 text-2xl font-semibold">
-                    <span className="flex items-center gap-4"><SvcIcon name={i.description} />{i.quantity > 1 ? `${i.quantity}× ` : ""}{i.description}</span>
+                    <span className="flex items-center gap-4"><SvcIcon name={i.description} img={catalog?.services.find((c) => c.name.toLowerCase() === i.description.toLowerCase())?.imageUrl} />{i.quantity > 1 ? `${i.quantity}× ` : ""}{i.description}</span>
                     <span className="shrink-0 font-bold">{brl(i.valueCents)}</span>
                   </li>
                 ))}

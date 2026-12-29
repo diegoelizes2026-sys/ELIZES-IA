@@ -271,6 +271,7 @@ model Service {
   durationMin Int
   priceCents  Int
   active      Boolean  @default(true)
+  imageUrl    String? // imagem do serviço no AppBarber (service_image)
   appbarberId String?
   createdAt   DateTime @default(now()) @db.Timestamptz
   updatedAt   DateTime @updatedAt @db.Timestamptz

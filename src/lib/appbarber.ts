@@ -170,7 +170,7 @@ async function egressIp(baseUrl?: string): Promise<string | null> {
 const toCents = (v: string | number | null | undefined) => Math.round(Number(String(v ?? "0").replace(",", ".")) * 100) || 0;
 const clockToMin = (t: string) => { const [h, m] = t.split(":").map(Number); return h * 60 + (m || 0); };
 
-type AbService = { service_code: number; service_description: string; service_interval: number; service_value: string | null };
+type AbService = { service_code: number; service_description: string; service_interval: number; service_value: string | null; service_image?: string | null };
 type AbEmployee = { employee_code: number; employee_name: string; employee_nickname?: string | null; employee_image?: string | null };
 /** Só aceita foto em HTTPS (o totem exibe direto no navegador). */
 const safePhoto = (u: string | null | undefined) => (u && /^https:\/\/[^\s"'<>]+$/i.test(u) && u.length < 500 ? u : null);
@@ -509,7 +509,7 @@ export const appBarber = {
     for (const s of services) {
       const name = safeText(s.service_description || `Serviço ${s.service_code}`, 120);
       const existing = await prisma.service.findFirst({ where: { unitId, OR: [{ appbarberId: String(s.service_code) }, { name: { equals: name, mode: "insensitive" }, appbarberId: null }] } });
-      const data = { name: await uniqueName("service", unitId, name, s.service_code, existing?.id), durationMin: Math.max(5, Number(s.service_interval) || 30), priceCents: toCents(s.service_value), active: true, appbarberId: String(s.service_code) };
+      const data = { name: await uniqueName("service", unitId, name, s.service_code, existing?.id), durationMin: Math.max(5, Number(s.service_interval) || 30), priceCents: toCents(s.service_value), active: true, appbarberId: String(s.service_code), imageUrl: safePhoto(s.service_image) };
       const row = existing ? await prisma.service.update({ where: { id: existing.id }, data }) : await prisma.service.create({ data: { ...data, unitId } });
       serviceIds.set(s.service_code, row.id);
     }
@@ -529,6 +529,9 @@ export const appBarber = {
       for (const p of pros) {
         const professionalId = proIds.get(p.employee_code);
         if (!professionalId) continue;
+        // A lista geral às vezes vem sem foto; a lista por serviço pode trazer.
+        const photo = safePhoto(p.employee_image);
+        if (photo) await prisma.professional.updateMany({ where: { id: professionalId, photoUrl: null }, data: { photoUrl: photo } });
         await prisma.professionalService.create({ data: { professionalId, serviceId } }).catch(() => undefined);
         links++;
       }

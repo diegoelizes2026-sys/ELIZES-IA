@@ -74,7 +74,7 @@ export async function cancelPaymentAction(paymentId: string) {
 export async function catalogAction() {
   return kiosk(async (d) => {
     const [services, pros] = await Promise.all([
-      prisma.service.findMany({ where: { unitId: d.unitId, active: true, appbarberId: { not: null } }, orderBy: { name: "asc" }, select: { id: true, name: true, durationMin: true, priceCents: true } }),
+      prisma.service.findMany({ where: { unitId: d.unitId, active: true, appbarberId: { not: null } }, orderBy: { name: "asc" }, select: { id: true, name: true, durationMin: true, priceCents: true, imageUrl: true } }),
       prisma.professional.findMany({ where: { unitId: d.unitId, active: true, appbarberId: { not: null } }, orderBy: { name: "asc" }, select: { id: true, name: true, photoUrl: true, services: { select: { serviceId: true } } } }),
     ]);
     const today = todayStr(d.unit.timezone);
