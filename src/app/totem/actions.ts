@@ -8,7 +8,7 @@ import { BookingError, createAppointment, listAppBarberSlots } from "@/lib/booki
 import { todayStr, addDaysStr } from "@/lib/time";
 import {
   TOTEM_COOKIE, TotemError, deviceFromToken, pairDevice, lookupClient, checkIn, requestCancellation,
-  startPayment, refreshPayment, cancelPayment, parseKioskPhone, firstName, openAgendaProfessionals, type TotemDeviceCtx,
+  startPayment, refreshPayment, cancelPayment, parseKioskPhone, firstName, type TotemDeviceCtx,
 } from "@/lib/totem";
 
 export type KioskResult<T> = { ok: true; data: T } | { ok: false; message: string; unpaired?: boolean };
@@ -95,12 +95,10 @@ export async function catalogAction() {
     ]);
     const today = todayStr(d.unit.timezone);
     const days = Array.from({ length: 7 }, (_, i) => addDaysStr(today, i));
-    // Só aparecem os barbeiros com horário livre HOJE no AppBarber.
-    const open = await openAgendaProfessionals(d.unit, pros.map((p) => ({ appbarberId: p.appbarberId!, serviceAbIds: p.services.map((x) => x.service.appbarberId).filter((x): x is string => Boolean(x)) })), [today]);
-    const visible = open ? pros.filter((p) => open.has(p.appbarberId!)) : pros;
+    // Quem tem horário livre hoje é conferido depois que o cliente escolhe o serviço (consulta exata no AppBarber).
     return {
       services,
-      professionals: visible.map((p) => ({ id: p.id, name: p.name, photoUrl: p.photoUrl, serviceIds: p.services.map((x) => x.serviceId) })),
+      professionals: pros.map((p) => ({ id: p.id, name: p.name, photoUrl: p.photoUrl, serviceIds: p.services.map((x) => x.serviceId) })),
       days,
     };
   });

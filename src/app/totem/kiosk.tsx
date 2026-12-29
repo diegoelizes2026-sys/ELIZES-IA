@@ -167,6 +167,7 @@ export function Kiosk({ paired, unitName, hours }: { paired: boolean; unitName: 
   // Página aberta há muito tempo pode estar com a versão antiga do sistema: ao voltar ao início, recarrega
   // (o tablet continua ativado). Assim correções publicadas chegam ao totem sem ninguém mexer.
   const loadedAt = useRef(Date.now());
+  const [openToday, setOpenToday] = useState<string[] | null>(null);
   const reset = useCallback(() => {
     if (Date.now() - loadedAt.current > 15 * 60000) { window.location.reload(); return; }
     setScreen((cur) => (cur.s === "pair" ? cur : { s: "home" }));
@@ -396,7 +397,14 @@ export function Kiosk({ paired, unitName, hours }: { paired: boolean; unitName: 
             <p className="-mt-3 text-lg text-[#ffffff99]">Toque no serviço · dá para adicionar outro na hora de escolher o horário</p>
             <div className="space-y-3 pb-6">
               {catalog.services.map((s) => (
-                <button key={s.id} type="button" onClick={() => { setServiceIds([s.id]); setPro(undefined); setPick(null); go({ s: "pro" }); }}
+                <button key={s.id} type="button" disabled={pending} onClick={() => start(async () => {
+                  // Profissionais com horário livre HOJE para este serviço, direto do AppBarber.
+                  setServiceIds([s.id]); setPro(undefined); setPick(null);
+                  const r = await slotsAction([s.id], catalog.days[0]!, null);
+                  if (!r.ok && r.unpaired) { setScreen({ s: "pair" }); return; }
+                  setOpenToday(r.ok ? r.data.map((x) => x.professionalId) : null);
+                  go({ s: "pro" });
+                })}
                   className="flex w-full items-center justify-between gap-4 rounded-3xl bg-gradient-to-b from-[#1f1f24] to-[#121215] px-6 py-4 text-left ring-1 ring-[#f9731640] active:scale-[0.99] active:ring-2 active:ring-orange-400">
                   <SvcIcon name={s.name} img={s.imageUrl} size="h-14 w-14" />
                   <div className="flex-1">
@@ -413,7 +421,8 @@ export function Kiosk({ paired, unitName, hours }: { paired: boolean; unitName: 
 
         {screen.s === "pro" && catalog && (() => {
           // Só quem faz o serviço escolhido. Tocou no profissional → vai direto para os horários.
-          const pros = catalog.professionals.filter((p) => !p.serviceIds.length || serviceIds.every((id) => p.serviceIds.includes(id)));
+          // Com a consulta de hoje: só quem tem horário livre hoje. Se ela falhou: todos que fazem o serviço.
+          const pros = catalog.professionals.filter((p) => openToday ? openToday.includes(p.id) : (!p.serviceIds.length || serviceIds.every((id) => p.serviceIds.includes(id))));
           const pickPro = (p: typeof pros[number] | null) => { setPro(p); go({ s: "datetime" }); loadDay(catalog.days[0]!, serviceIds, undefined, p?.id ?? null); };
           return (
           <>
@@ -424,6 +433,7 @@ export function Kiosk({ paired, unitName, hours }: { paired: boolean; unitName: 
               <ProCard selected={false} name="Sem preferência" onClick={() => pickPro(null)} />
             </div>
             {!pros.length && <p className="text-lg text-[#ffffff99]">Nenhum profissional com horário livre hoje para este serviço. Toque em “Sem preferência” para ver os próximos dias.</p>}
+            {pending && <p className="text-center text-lg text-[#ffffff99]">Carregando…</p>}
           </>
           );
         })()}
