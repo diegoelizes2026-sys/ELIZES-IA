@@ -115,6 +115,17 @@ describe("AppBarber — horários e agendamento", () => {
     expect(appt.estimatedCents).toBe(7000);
   });
 
+  it("cópia antiga no mesmo horário (cancelada direto no AppBarber) não impede gravar o novo agendamento", async () => {
+    const f = await setup();
+    await appBarber.syncCatalog(f.organizationId, f.unit.id);
+    const [svc, pro] = await Promise.all([prisma.service.findFirstOrThrow({ where: { appbarberId: "101" } }), prisma.professional.findFirstOrThrow({ where: { appbarberId: "42" } })]);
+    const old = await prisma.appointment.create({ data: { unitId: f.unit.id, clientId: f.client2.id, professionalId: pro.id, serviceId: svc.id, startsAt: at(WED, "14:30"), endsAt: at(WED, "15:00"), estimatedCents: 4500, source: "TOTEM", appbarberId: "555" } });
+    routes["POST /v1/appointments"] = ok({ appointment_code: 778, appointment_codes: [778], error: 0 }, 201);
+    const appt = await createAppointment({ unitId: f.unit.id, clientId: f.client.id, professionalId: pro.id, serviceId: svc.id, startsAt: at(WED, "14:30"), source: "TOTEM", actor: { type: "SISTEMA" }, now: NOW });
+    expect(appt.appbarberId).toBe("778");
+    expect((await prisma.appointment.findUniqueOrThrow({ where: { id: old.id } })).status).toBe("CANCELADO");
+  });
+
   it("choque de horário (422, errorCode 2xxxx): nada é gravado e a IA não confirma", async () => {
     const f = await setup();
     await appBarber.syncCatalog(f.organizationId, f.unit.id);

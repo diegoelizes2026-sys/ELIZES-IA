@@ -197,28 +197,52 @@ export async function createAppointment(input: CreateAppointmentInput) {
       }
       throw e;
     }
+    const endsAt = new Date(input.startsAt.getTime() + totalMin * 60000);
+    const mirror = () => prisma.appointment.create({
+      data: {
+        unitId: unit.id, clientId: client.id, professionalId: pro.id, serviceId: service.id, startsAt: input.startsAt,
+        endsAt, source: input.source, estimatedCents: totalCents,
+        notes: extras.length ? [input.notes, `Também: ${extras.map((x) => x.name).join(", ")}`].filter(Boolean).join(" · ") : input.notes ?? null, campaignId: input.campaignId ?? null, agentId: input.agentId ?? null,
+        createdById: input.actor.type === "USUARIO" ? input.actor.userId : null, appbarberId: ab.id,
+      },
+      include: { client: true, professional: true, service: true, unit: true },
+    });
+    let appt: Awaited<ReturnType<typeof mirror>>;
     try {
-      const appt = await prisma.appointment.create({
-        data: {
-          unitId: unit.id, clientId: client.id, professionalId: pro.id, serviceId: service.id, startsAt: input.startsAt,
-          endsAt: new Date(input.startsAt.getTime() + totalMin * 60000), source: input.source, estimatedCents: totalCents,
-          notes: extras.length ? [input.notes, `Também: ${extras.map((x) => x.name).join(", ")}`].filter(Boolean).join(" · ") : input.notes ?? null, campaignId: input.campaignId ?? null, agentId: input.agentId ?? null,
-          createdById: input.actor.type === "USUARIO" ? input.actor.userId : null, appbarberId: ab.id,
-        },
-        include: { client: true, professional: true, service: true, unit: true },
-      });
+      try {
+        appt = await mirror();
+      } catch (e) {
+        // O AppBarber (agenda oficial) aceitou este horário, então ele está livre lá. Se aqui ainda há
+        // uma cópia antiga ativa no mesmo horário do mesmo profissional, ela foi cancelada/remarcada
+        // direto no AppBarber e a cópia ficou desatualizada: marca como cancelada e grava de novo.
+        if (!/appointment_no_overlap|23P01|exclusion/i.test(String((e as Error).message))) throw e;
+        const stale = await prisma.appointment.findMany({
+          where: { professionalId: pro.id, status: { in: ["AGENDADO", "CONFIRMADO"] }, appbarberId: { not: null }, startsAt: { lt: endsAt }, endsAt: { gt: input.startsAt } },
+          select: { id: true, appbarberId: true },
+        });
+        if (!stale.length) throw e;
+        await prisma.appointment.updateMany({ where: { id: { in: stale.map((x) => x.id) } }, data: { status: "CANCELADO", cancelReason: "Horário liberado no AppBarber (cancelado ou remarcado lá)" } });
+        await logIntegration(unit.organizationId, "APPBARBER", "warn", "Cópias antigas canceladas: o AppBarber liberou o horário", { codigos: stale.map((x) => x.appbarberId), novo: ab.id });
+        appt = await mirror();
+      }
+    } catch (e) {
+      // Já existe no AppBarber: não dizer ao cliente que falhou. Registra para a recepção conferir.
+      console.error("[agenda] cópia local do agendamento falhou", JSON.stringify({ codigo: ab.id, erro: (e as Error).message.slice(-300) }));
+      await logIntegration(unit.organizationId, "APPBARBER", "error", "Agendamento criado no AppBarber mas não espelhado no sistema", { codigo: ab.id, erro: (e as Error).message });
+      throw new BookingError(`O agendamento foi registrado no AppBarber (código ${ab.id}), mas não apareceu no painel. A recepção vai conferir.`, "APPBARBER_MIRROR");
+    }
+    // Daqui em diante o agendamento já está salvo: falhas aqui não podem virar "erro" para o cliente.
+    try {
       await audit(input.actor, "agendamento.criar", "Appointment", appt.id, { cliente: client.name, profissional: pro.name, servico: service.name, inicio: appt.startsAt.toISOString(), origem: input.source, appbarber: ab.id }, unit.id);
       await prisma.campaignRecipient.updateMany({
         where: { clientId: client.id, status: { in: ["ENVIADA", "RESPONDEU"] }, campaign: { status: { in: ["ENVIANDO", "CONCLUIDA"] } } },
         data: { status: "AGENDOU", appointmentId: appt.id },
       });
       await emitAppointmentEvent("AGENDAMENTO_CONFIRMADO", appt);
-      return appt;
     } catch (e) {
-      // Já existe no AppBarber: não dizer ao cliente que falhou. Registra para a recepção conferir.
-      await logIntegration(unit.organizationId, "APPBARBER", "error", "Agendamento criado no AppBarber mas não espelhado no sistema", { codigo: ab.id, erro: (e as Error).message });
-      throw new BookingError(`O agendamento foi registrado no AppBarber (código ${ab.id}), mas não apareceu no painel. A recepção vai conferir.`, "APPBARBER_MIRROR");
+      console.error("[agenda] pós-agendamento falhou", JSON.stringify({ codigo: ab.id, erro: (e as Error).message.slice(-300) }));
     }
+    return appt;
   }
 
   try {
