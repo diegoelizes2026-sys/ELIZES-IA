@@ -410,7 +410,8 @@ export async function attributeRecovery(tx: Prisma.TransactionClient, clientId: 
 }
 
 /** Horários livres de uma unidade com agenda no AppBarber (consulta em tempo real, sem inventar horários). */
-export async function listAppBarberSlots(params: { unitId: string; serviceId: string; dateStr: string; professionalId?: string | null; now?: Date }): Promise<AvailableSlots[]> {
+/** leadMin: antecedência mínima. O totem usa poucos minutos (o cliente já está na barbearia). */
+export async function listAppBarberSlots(params: { unitId: string; serviceId: string; dateStr: string; professionalId?: string | null; now?: Date; leadMin?: number }): Promise<AvailableSlots[]> {
   const now = params.now ?? new Date();
   const unit = await prisma.unit.findUniqueOrThrow({ where: { id: params.unitId } });
   const service = await prisma.service.findFirst({ where: { id: params.serviceId, unitId: unit.id, active: true } });
@@ -428,7 +429,7 @@ export async function listAppBarberSlots(params: { unitId: string; serviceId: st
     throw e;
   }
   const pros = await prisma.professional.findMany({ where: { unitId: unit.id, active: true, appbarberId: { in: rows.map((r) => r.employeeCode) } } });
-  const limit = now.getTime() + minLeadMin * 60000;
+  const limit = now.getTime() + (params.leadMin ?? minLeadMin) * 60000;
   return rows
     .map((r) => {
       const pro = pros.find((p) => p.appbarberId === r.employeeCode);

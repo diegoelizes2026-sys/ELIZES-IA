@@ -116,7 +116,7 @@ export async function slotsAction(serviceIds: string[], dateStr: string, profess
     if (!list.length) throw new TotemError("Serviço inválido.");
     const longest = list.reduce((a, b) => (b.durationMin > a.durationMin ? b : a));
     const pro = professionalId ? z.string().uuid().parse(professionalId) : null;
-    const rows = await listAppBarberSlots({ unitId: d.unitId, serviceId: longest.id, dateStr: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).parse(dateStr), professionalId: pro });
+    const rows = await listAppBarberSlots({ unitId: d.unitId, serviceId: longest.id, dateStr: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).parse(dateStr), professionalId: pro, leadMin: 5 });
     return rows.filter((r) => r.slots.length).map((r) => ({ professionalId: r.professionalId, professionalName: r.professionalName, slots: r.slots.slice(0, 60) }));
   });
 }
