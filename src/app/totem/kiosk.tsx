@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { Scissors, CreditCard, Pointer, MapPin, Clock, ArrowLeft, Smartphone, Trash2, Delete, ChevronRight, Lock, LogOut, User, CheckCircle2, ReceiptText, CalendarDays, Smartphone as Pos, XCircle, AlertTriangle, type LucideIcon } from "lucide-react";
 import {
-  pairAction, lookupAction, checkInAction, cancelRequestAction, startPaymentAction, paymentStatusAction, cancelPaymentAction,
+  pairAction, restoreAction, lookupAction, checkInAction, cancelRequestAction, startPaymentAction, paymentStatusAction, cancelPaymentAction,
   catalogAction, slotsAction, bookAction, type KioskResult,
 } from "./actions";
 
@@ -55,6 +55,7 @@ const SvcIcon = ({ name, img, size = "h-12 w-12" }: { name: string; img?: string
   <img src={img || serviceIcon(name)} alt="" referrerPolicy="no-referrer" onError={(e) => { const el = e.currentTarget; if (!el.src.includes("/totem/svc-")) el.src = serviceIcon(name); }}
     className={`${size} shrink-0 rounded-xl bg-[#0b0b0d] object-cover`} />
 );
+const DEVICE_KEY = "se_totem_device";
 const PERIODS = [
   { id: "manha", label: "Manhã", test: (t: string) => t < "12:00" },
   { id: "tarde", label: "Tarde", test: (t: string) => t >= "12:00" && t < "18:00" },
@@ -181,10 +182,24 @@ export function Kiosk({ paired, unitName, hours }: { paired: boolean; unitName: 
     return () => { window.removeEventListener("pointerdown", arm); if (idle.current) clearTimeout(idle.current); };
   }, [screen, reset]);
 
+  // Tablet já ativado: se o navegador perdeu o cookie, reativa com a cópia guardada, sem pedir código.
+  const [restoring, setRestoring] = useState(!paired);
+  useEffect(() => {
+    if (screen.s !== "pair") return;
+    let saved: string | null = null;
+    try { saved = localStorage.getItem(DEVICE_KEY); } catch { /* navegador sem armazenamento */ }
+    if (!saved) { setRestoring(false); return; }
+    setRestoring(true);
+    restoreAction(saved).then((r) => {
+      if (r.ok) { setUnit(r.data.unitName); setError(null); setScreen({ s: "home" }); }
+      else { try { localStorage.removeItem(DEVICE_KEY); } catch { /* ignora */ } }
+    }).catch(() => undefined).finally(() => setRestoring(false));
+  }, [screen.s]);
+
   function handle<T>(r: KioskResult<T>, ok: (d: T) => void) {
     if (r.ok) { setError(null); ok(r.data); return; }
     if (r.unpaired) setScreen({ s: "pair" });
-    setError(r.message);
+    setError(r.message || null);
   }
   const go = (sc: Screen) => { setError(null); setScreen(sc); };
 
@@ -277,7 +292,9 @@ export function Kiosk({ paired, unitName, hours }: { paired: boolean; unitName: 
       <main className="relative z-10 mx-auto flex w-full max-w-3xl flex-1 flex-col gap-5 px-8 pt-6">
         {error && <div className="rounded-2xl border border-[#f8717166] bg-[#ef444426] px-5 py-4 text-lg text-[#fecaca]">{error}</div>}
 
-        {screen.s === "pair" && <div className="my-auto"><Pair onDone={(u) => { setUnit(u); setError(null); setScreen({ s: "home" }); }} setError={setError} /></div>}
+        {screen.s === "pair" && <div className="my-auto">{restoring
+          ? <p className="text-center text-2xl text-[#ffffffb3]">Conectando o tablet…</p>
+          : <Pair onDone={(u, token) => { try { localStorage.setItem(DEVICE_KEY, token); } catch { /* ignora */ } setUnit(u); setError(null); setScreen({ s: "home" }); }} setError={setError} />}</div>}
 
         {screen.s === "home" && (
           <div className="my-auto flex flex-col items-center gap-7 pb-2 text-center">
@@ -687,7 +704,7 @@ function Keypad({ value, onChange, max }: { value: string; onChange: (v: string)
   );
 }
 
-function Pair({ onDone, setError }: { onDone: (unit: string) => void; setError: (m: string | null) => void }) {
+function Pair({ onDone, setError }: { onDone: (unit: string, token: string) => void; setError: (m: string | null) => void }) {
   const [code, setCode] = useState("");
   const [pending, start] = useTransition();
   return (
@@ -697,7 +714,7 @@ function Pair({ onDone, setError }: { onDone: (unit: string) => void; setError: 
       <input value={code} onChange={(e) => setCode(e.target.value.toUpperCase())} placeholder="XXXXX-XXXXX" autoCapitalize="characters" autoComplete="off"
         className="mx-auto block w-full max-w-md rounded-3xl bg-[#ffffff14] px-6 py-5 text-center text-4xl font-mono tracking-widest outline-none focus:ring-2 focus:ring-orange-400" />
       <Big disabled={pending || code.replace(/[^A-Z0-9]/g, "").length !== 10} className="mx-auto block w-full max-w-md bg-gradient-to-r from-orange-500 to-amber-500 text-center text-2xl font-bold"
-        onClick={() => start(async () => { const r = await pairAction(code); if (r.ok) onDone(r.data.unitName); else setError(r.message); })}>
+        onClick={() => start(async () => { const r = await pairAction(code); if (r.ok) onDone(r.data.unitName, r.data.token); else setError(r.message); })}>
         {pending ? "Ativando…" : "Ativar"}
       </Big>
     </div>

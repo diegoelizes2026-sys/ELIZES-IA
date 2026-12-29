@@ -362,7 +362,7 @@ export async function retryCloseInvoice(paymentId: string) {
 
 // ───────────────────────── Agenda aberta ─────────────────────────
 
-const openCache = new Map<string, { at: number; codes: Set<string> }>();
+const openCache = new Map<string, { at: number; key: string; codes: Set<string> }>();
 
 /**
  * Barbeiros com agenda aberta: quem tem ao menos um horário livre no AppBarber nos dias informados.
@@ -376,7 +376,7 @@ export async function openAgendaProfessionals(
   days: string[],
 ): Promise<Set<string> | null> {
   const hit = openCache.get(unit.id);
-  if (hit && Date.now() - hit.at < 5 * 60000) return hit.codes;
+  if (hit && hit.key === days.join() && Date.now() - hit.at < 3 * 60000) return hit.codes;
   const uncovered = new Set(pros.filter((p) => p.serviceAbIds.length).map((p) => p.appbarberId));
   if (!uncovered.size) return null;
   const chosen: string[] = [];
@@ -401,7 +401,7 @@ export async function openAgendaProfessionals(
     if ([...all].every((c) => open.has(c))) break;
   }
   if (!ok) return null;
-  openCache.set(unit.id, { at: Date.now(), codes: open });
+  openCache.set(unit.id, { at: Date.now(), key: days.join(), codes: open });
   return open;
 }
 

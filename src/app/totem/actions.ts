@@ -33,12 +33,20 @@ async function kiosk<T>(fn: (d: TotemDeviceCtx) => Promise<T>): Promise<KioskRes
   }
 }
 
-export async function pairAction(code: string): Promise<KioskResult<{ unitName: string }>> {
+const setDeviceCookie = async (token: string) =>
+  (await cookies()).set(TOTEM_COOKIE, token, { httpOnly: true, secure: process.env.NODE_ENV === "production", sameSite: "lax", path: "/totem", maxAge: 60 * 60 * 24 * 400 });
+
+/**
+ * Ativa o tablet. Devolve também o token para o tablet guardar uma cópia (localStorage):
+ * alguns navegadores de tablet apagam cookies ao fechar, e sem a cópia o tablet pediria código de novo.
+ * O token só vale para o totem desta unidade e é invalidado ao gerar novo código ou desativar no painel.
+ */
+export async function pairAction(code: string): Promise<KioskResult<{ unitName: string; token: string }>> {
   try {
     const { token, device: d } = await pairDevice(String(code ?? ""));
-    (await cookies()).set(TOTEM_COOKIE, token, { httpOnly: true, secure: process.env.NODE_ENV === "production", sameSite: "strict", path: "/totem", maxAge: 60 * 60 * 24 * 365 });
+    await setDeviceCookie(token);
     const unit = await prisma.unit.findUniqueOrThrow({ where: { id: d.unitId }, select: { name: true } });
-    return { ok: true, data: { unitName: unit.name } };
+    return { ok: true, data: { unitName: unit.name, token } };
   } catch (e) {
     return { ok: false, message: e instanceof TotemError ? e.message : "Não foi possível ativar. Tente de novo." };
   }
@@ -71,6 +79,14 @@ export async function cancelPaymentAction(paymentId: string) {
 }
 
 /** Catálogo da unidade já ligado ao AppBarber: serviços, profissionais (com foto) e próximos 7 dias. */
+/** Reativa o tablet com a cópia guardada, se ela ainda valer (sem pedir código). */
+export async function restoreAction(token: string): Promise<KioskResult<{ unitName: string }>> {
+  const d = await deviceFromToken(typeof token === "string" ? token.slice(0, 200) : null);
+  if (!d) return { ok: false, message: "", unpaired: true };
+  await setDeviceCookie(token);
+  return { ok: true, data: { unitName: d.unit.name } };
+}
+
 export async function catalogAction() {
   return kiosk(async (d) => {
     const [services, pros] = await Promise.all([
@@ -79,8 +95,8 @@ export async function catalogAction() {
     ]);
     const today = todayStr(d.unit.timezone);
     const days = Array.from({ length: 7 }, (_, i) => addDaysStr(today, i));
-    // Só aparecem os barbeiros com agenda aberta (algum horário livre nos próximos 7 dias).
-    const open = await openAgendaProfessionals(d.unit, pros.map((p) => ({ appbarberId: p.appbarberId!, serviceAbIds: p.services.map((x) => x.service.appbarberId).filter((x): x is string => Boolean(x)) })), days);
+    // Só aparecem os barbeiros com horário livre HOJE no AppBarber.
+    const open = await openAgendaProfessionals(d.unit, pros.map((p) => ({ appbarberId: p.appbarberId!, serviceAbIds: p.services.map((x) => x.service.appbarberId).filter((x): x is string => Boolean(x)) })), [today]);
     const visible = open ? pros.filter((p) => open.has(p.appbarberId!)) : pros;
     return {
       services,
