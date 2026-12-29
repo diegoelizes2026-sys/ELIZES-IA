@@ -1,5 +1,6 @@
 "use client";
 import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
+import { CalendarCheck, Scissors, CreditCard, Pointer, MapPin, Clock, ArrowLeft, Smartphone, Trash2, Delete, ChevronRight, Lock, type LucideIcon } from "lucide-react";
 import {
   pairAction, lookupAction, checkInAction, cancelRequestAction, startPaymentAction, paymentStatusAction, cancelPaymentAction,
   catalogAction, slotsAction, bookAction, type KioskResult,
@@ -60,7 +61,7 @@ function Big({ children, onClick, className = "", disabled }: { children: React.
 
 /** Título em duas cores, como "Selecionar Profissional". */
 function Title({ a, b }: { a: string; b: string }) {
-  return <h1 className="text-4xl font-bold leading-tight">{a} <span className={ACCENT}>{b}</span></h1>;
+  return <h1 className="text-4xl font-black italic leading-tight tracking-tight">{a} <span className="bg-gradient-to-r from-orange-400 to-amber-400 bg-clip-text text-transparent">{b}</span></h1>;
 }
 
 function Back({ onClick }: { onClick: () => void }) {
@@ -70,16 +71,16 @@ function Back({ onClick }: { onClick: () => void }) {
 /** Barra fixa de confirmação no rodapé. */
 function BottomBar({ label, extra, onClick, disabled }: { label: string; extra?: string; onClick: () => void; disabled?: boolean }) {
   return (
-    <div className="sticky bottom-0 -mx-8 mt-auto bg-[#0d0d10] px-8 pb-6 pt-3">
+    <div className="sticky bottom-0 -mx-8 mt-auto bg-gradient-to-t from-[#0b0b0d] via-[#0b0b0dee] to-transparent px-8 pb-6 pt-6">
       <button type="button" onClick={onClick} disabled={disabled}
-        className="flex w-full items-center justify-center gap-6 rounded-3xl bg-gradient-to-r from-orange-500 to-amber-500 px-6 py-5 text-2xl font-bold tracking-wide text-[#ffffff] shadow-xl active:scale-[0.99] disabled:opacity-40">
+        className="flex w-full items-center justify-center gap-6 rounded-[28px] bg-gradient-to-b from-orange-400 to-orange-600 px-6 py-5 text-2xl font-black italic tracking-wide text-[#ffffff] shadow-[0_0_36px_rgba(249,115,22,0.5)] ring-1 ring-orange-300/60 active:scale-[0.99] disabled:opacity-40 disabled:shadow-none">
         <span>{label}</span>{extra && <span className="rounded-2xl bg-[#00000033] px-4 py-1">{extra}</span>}
       </button>
     </div>
   );
 }
 
-export function Kiosk({ paired, unitName }: { paired: boolean; unitName: string | null }) {
+export function Kiosk({ paired, unitName, hours }: { paired: boolean; unitName: string | null; hours: string | null }) {
   const [screen, setScreen] = useState<Screen>(paired ? { s: "home" } : { s: "pair" });
   const [unit, setUnit] = useState(unitName);
   const [phone, setPhone] = useState("");
@@ -176,8 +177,9 @@ export function Kiosk({ paired, unitName }: { paired: boolean; unitName: string 
   };
 
   return (
-    <div className="flex min-h-dvh flex-col bg-[#0d0d10] text-[#ffffff] select-none">
-      <header className="flex items-center justify-between border-b border-[#ffffff14] px-8 py-3">
+    <div className="relative flex min-h-dvh flex-col overflow-hidden bg-[#0b0b0d] bg-[radial-gradient(ellipse_at_top,#3a1a06_0%,#0b0b0d_60%)] text-[#ffffff] select-none">
+      {(screen.s === "home" || screen.s === "phone") && <Corners />}
+      {screen.s !== "home" && screen.s !== "pair" && screen.s !== "phone" && <header className="relative z-10 flex items-center justify-between border-b border-[#f9731640] px-8 py-3">
         <div className="flex items-center gap-4">
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img src="/logo.png" alt="Seu Elizes" className="h-14 w-14 rounded-2xl object-cover" />
@@ -186,40 +188,55 @@ export function Kiosk({ paired, unitName }: { paired: boolean; unitName: string 
             <div className="text-sm text-[#ffffff99]">{unit ?? "Autoatendimento"}</div>
           </div>
         </div>
-        {screen.s !== "home" && screen.s !== "pair" && screen.s !== "paying" && (
-          <button onClick={reset} className="rounded-2xl border border-[#ffffff26] px-6 py-3 text-lg">Sair ⎋</button>
+        {screen.s !== "paying" && (
+          <button onClick={reset} className="rounded-2xl border border-[#f9731666] px-6 py-3 text-lg">Sair ⎋</button>
         )}
-      </header>
+      </header>}
 
-      <main className="mx-auto flex w-full max-w-3xl flex-1 flex-col gap-5 px-8 pt-6">
+      <main className="relative z-10 mx-auto flex w-full max-w-3xl flex-1 flex-col gap-5 px-8 pt-6">
         {error && <div className="rounded-2xl border border-[#f8717166] bg-[#ef444426] px-5 py-4 text-lg text-[#fecaca]">{error}</div>}
 
         {screen.s === "pair" && <div className="my-auto"><Pair onDone={(u) => { setUnit(u); setError(null); setScreen({ s: "home" }); }} setError={setError} /></div>}
 
         {screen.s === "home" && (
-          <div className="my-auto space-y-8 pb-10 text-center">
+          <div className="my-auto flex flex-col items-center gap-7 pb-2 text-center">
             {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src="/logo.png" alt="" className="mx-auto h-36 w-36 rounded-[2rem] object-cover shadow-2xl" />
-            <h1 className="text-5xl font-bold leading-tight">Seja muito<br /><span className={ACCENT}>bem-vindo</span></h1>
-            <div className="mx-auto grid max-w-lg gap-4">
-              <Big onClick={() => choose("appts")} className="flex items-center gap-5 bg-[#ffffff12] text-2xl font-semibold"><span className="text-3xl">✓</span> Já tenho agendamento</Big>
-              <Big onClick={() => choose("book")} disabled={pending} className="flex items-center gap-5 bg-gradient-to-r from-orange-500 to-amber-500 text-2xl font-bold"><span className="text-3xl">＋</span> Agendar</Big>
-              <Big onClick={() => choose("pay")} className="flex items-center gap-5 bg-[#ffffff12] text-2xl font-semibold"><span className="text-3xl">$</span> Realizar pagamento</Big>
+            <img src="/logo.png" alt="Seu Elizes Barbershop Prime" className="h-44 w-auto drop-shadow-[0_0_30px_rgba(249,115,22,0.35)]" />
+            <h1 className="text-6xl font-black italic leading-[1.05] tracking-tight drop-shadow-[0_4px_16px_rgba(0,0,0,0.6)]">
+              Seja muito<br /><span className="bg-gradient-to-r from-orange-400 to-amber-400 bg-clip-text pr-2 text-transparent">bem-vindo</span>
+            </h1>
+            <div className="flex items-center gap-2 text-xl text-[#ffffffcc]"><Pointer className="h-7 w-7 text-orange-400" /> Toque para começar</div>
+            <div className="grid w-full max-w-xl gap-5">
+              <HomeButton icon={CalendarCheck} a="Já tenho" b="agendamento" onClick={() => choose("appts")} />
+              <HomeButton icon={Scissors} a="Agendar" b="horário" primary disabled={pending} onClick={() => choose("book")} />
+              <HomeButton icon={CreditCard} a="Pagar" b="comanda" onClick={() => choose("pay")} />
             </div>
-            <p className="text-sm text-[#ffffff66]">Toque em uma opção para começar.</p>
           </div>
         )}
 
         {screen.s === "phone" && (
-          <div className="my-auto space-y-4 pb-6 text-center">
-            <Back onClick={() => go({ s: "home" })} />
-            <h1 className="text-4xl font-bold">Digite seu <span className={ACCENT}>celular</span></h1>
-            <p className="text-lg text-[#ffffff99]">Com DDD. Usamos só para encontrar seus horários e comandas.</p>
-            <div className="mx-auto h-18 max-w-md rounded-3xl bg-[#ffffff12] text-5xl font-semibold leading-[4.5rem] tracking-wide">{fmtPhone(phone) || <span className="text-[#ffffff40]">(85) 9____-____</span>}</div>
+          <div className="my-auto flex flex-col items-center gap-6 pb-4 text-center">
+            <div className="relative flex w-full items-start justify-center">
+              <button onClick={() => go({ s: "home" })} aria-label="Voltar"
+                className="absolute left-0 top-2 flex h-16 w-16 items-center justify-center rounded-2xl bg-[#00000080] ring-2 ring-orange-500 shadow-[0_0_18px_rgba(249,115,22,0.35)] active:scale-95">
+                <ArrowLeft className="h-8 w-8" />
+              </button>
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src="/logo.png" alt="Seu Elizes" className="h-32 w-auto drop-shadow-[0_0_24px_rgba(249,115,22,0.35)]" />
+            </div>
+            <div className="flex items-center gap-5">
+              <Smartphone className="h-20 w-20 text-orange-500" strokeWidth={1.6} />
+              <h1 className="text-left text-5xl font-black italic leading-[1.05]">Digite seu<br /><span className="bg-gradient-to-r from-orange-400 to-amber-400 bg-clip-text pr-2 text-transparent">celular</span></h1>
+            </div>
+            <div className="w-full max-w-lg rounded-[28px] bg-[#00000080] py-4 text-5xl font-bold tracking-wide ring-2 ring-orange-500 shadow-[0_0_28px_rgba(249,115,22,0.35)]">
+              {fmtPhone(phone) || <span className="text-[#ffffff40]">(DDD) 9____-____</span>}
+            </div>
             <Keypad value={phone} onChange={setPhone} max={11} />
-            <Big onClick={() => lookup(screen.intent)} disabled={pending || phone.length < 10} className="mx-auto block w-full max-w-md bg-gradient-to-r from-orange-500 to-amber-500 text-center text-2xl font-bold">
-              {pending ? "Consultando…" : "Continuar"}
-            </Big>
+            <button type="button" onClick={() => lookup(screen.intent)} disabled={pending || phone.length < 10}
+              className="flex w-full max-w-lg items-center justify-center gap-3 rounded-[28px] bg-gradient-to-b from-orange-400 to-orange-600 py-5 text-3xl font-black tracking-wide shadow-[0_0_40px_rgba(249,115,22,0.5)] ring-1 ring-orange-300/60 active:scale-[0.99] disabled:opacity-40 disabled:shadow-none">
+              {pending ? "CONSULTANDO…" : <>CONTINUAR <ChevronRight className="h-9 w-9" strokeWidth={3} /></>}
+            </button>
+            <p className="flex items-center gap-3 text-left text-base text-[#ffffffcc]"><Lock className="h-7 w-7 shrink-0" /> Seus dados são protegidos e usados<br />apenas para o seu atendimento.</p>
           </div>
         )}
 
@@ -229,7 +246,7 @@ export function Kiosk({ paired, unitName }: { paired: boolean; unitName: string 
             <Title a="Meus" b="horários" />
             {!client.appointments.length && <p className="text-lg text-[#ffffff99]">Não encontramos agendamentos nos próximos 30 dias para este celular.</p>}
             {client.appointments.map((a: Appt) => (
-              <div key={a.code} className={`rounded-3xl p-5 ${a.today ? "bg-orange-500/10 ring-1 ring-orange-400/40" : "bg-[#ffffff0f]"}`}>
+              <div key={a.code} className={`rounded-3xl p-5 ${a.today ? "bg-orange-500/10 ring-1 ring-orange-400/40" : "bg-gradient-to-b from-[#1f1f24] to-[#121215] ring-1 ring-[#f9731640]"}`}>
                 <div className="flex items-start justify-between gap-4">
                   <div>
                     <div className="text-2xl font-bold">{a.today ? "Hoje" : dayLong(a.date)} às {a.time}</div>
@@ -280,7 +297,7 @@ export function Kiosk({ paired, unitName }: { paired: boolean; unitName: string 
                 const on = serviceIds.includes(s.id);
                 return (
                   <button key={s.id} type="button" onClick={() => setServiceIds((ids) => on ? ids.filter((x) => x !== s.id) : ids.length >= 5 ? ids : [...ids, s.id])}
-                    className={`flex w-full items-center justify-between gap-4 rounded-3xl px-6 py-4 text-left active:scale-[0.99] ${on ? "bg-orange-500/15 ring-2 ring-orange-400" : "bg-[#ffffff0f]"}`}>
+                    className={`flex w-full items-center justify-between gap-4 rounded-3xl px-6 py-4 text-left active:scale-[0.99] ${on ? "bg-orange-500/15 ring-2 ring-orange-400" : "bg-gradient-to-b from-[#1f1f24] to-[#121215] ring-1 ring-[#f9731640]"}`}>
                     <div>
                       <div className="text-xl font-semibold">{s.name}</div>
                       <div className="text-[#ffffff99]">{s.durationMin} min{s.priceCents > 0 ? ` · ${brl(s.priceCents)}` : ""}</div>
@@ -331,7 +348,7 @@ export function Kiosk({ paired, unitName }: { paired: boolean; unitName: string 
               ))}
             </div>
             {pick && (
-              <div className="rounded-3xl bg-[#ffffff0f] p-5 text-xl">
+              <div className="rounded-3xl bg-gradient-to-b from-[#1f1f24] to-[#121215] ring-1 ring-[#f9731640] p-5 text-xl">
                 <div>{dayLong(day!)} às <b>{pick.time}</b> com <b>{pick.professionalName}</b></div>
                 <div className="text-[#ffffff99]">{chosen.map((s) => s.name).join(" + ")}{totalCents ? ` · ${brl(totalCents)}` : ""}</div>
                 {!client.known && (
@@ -352,7 +369,7 @@ export function Kiosk({ paired, unitName }: { paired: boolean; unitName: string 
             <Title a="Realizar" b="pagamento" />
             {!client.invoices.length && <p className="text-lg text-[#ffffff99]">Nenhuma comanda aberta para este celular. Se acabou de ser atendido, aguarde a recepção lançar e tente de novo.</p>}
             {client.invoices.map((inv) => (
-              <div key={inv.code} className="rounded-3xl bg-[#ffffff0f] p-5">
+              <div key={inv.code} className="rounded-3xl bg-gradient-to-b from-[#1f1f24] to-[#121215] ring-1 ring-[#f9731640] p-5">
                 <div className="flex items-baseline justify-between"><span className="text-lg text-[#ffffff99]">Comanda {inv.code}</span><span className="text-3xl font-bold text-emerald-300">{brl(inv.totalCents)}</span></div>
                 <ul className="mt-3 space-y-1 text-lg text-[#ffffffcc]">
                   {inv.items.map((i, k) => <li key={k} className="flex justify-between gap-4"><span>{i.quantity > 1 ? `${i.quantity}× ` : ""}{i.description}</span><span>{brl(i.valueCents)}</span></li>)}
@@ -395,7 +412,59 @@ export function Kiosk({ paired, unitName }: { paired: boolean; unitName: string 
           </div>
         )}
       </main>
+      {screen.s === "home" && <Footer unit={unit} hours={hours} />}
     </div>
+  );
+}
+
+function HomeButton({ icon: Icon, a, b, primary, onClick, disabled }: { icon: LucideIcon; a: string; b: string; primary?: boolean; onClick: () => void; disabled?: boolean }) {
+  return (
+    <button type="button" onClick={onClick} disabled={disabled}
+      className={`flex items-center gap-5 rounded-[28px] px-6 py-5 text-left text-[#ffffff] transition active:scale-[0.98] disabled:opacity-60 ${primary
+        ? "bg-gradient-to-b from-orange-400 to-orange-600 shadow-[0_0_44px_rgba(249,115,22,0.55)] ring-1 ring-orange-300/70"
+        : "bg-gradient-to-b from-[#27272c] to-[#111114] shadow-[0_0_26px_rgba(249,115,22,0.18)] ring-1 ring-orange-500/50"}`}>
+      <span className={`flex h-20 w-20 shrink-0 items-center justify-center rounded-2xl ${primary ? "" : "bg-[#00000059] ring-1 ring-orange-500/40"}`}>
+        <Icon className={`h-11 w-11 ${primary ? "text-[#ffffff]" : "text-orange-400"}`} strokeWidth={1.8} />
+      </span>
+      <span className="h-16 w-px bg-[#ffffff4d]" />
+      <span className="text-[2rem] font-extrabold leading-[1.1]">{a}<br />{b}</span>
+    </button>
+  );
+}
+
+/** Faixas laranja diagonais nos cantos de cima. */
+function Corners() {
+  return (
+    <>
+      <div className="pointer-events-none absolute left-0 top-0 h-32 w-32 bg-gradient-to-br from-orange-500 to-transparent opacity-80 [clip-path:polygon(0_0,55%_0,0_55%)]" />
+      <div className="pointer-events-none absolute left-0 top-0 h-32 w-32 bg-orange-500/60 [clip-path:polygon(68%_0,78%_0,0_78%,0_68%)]" />
+      <div className="pointer-events-none absolute right-0 top-0 h-32 w-32 bg-gradient-to-bl from-orange-500 to-transparent opacity-80 [clip-path:polygon(45%_0,100%_0,100%_55%)]" />
+      <div className="pointer-events-none absolute right-0 top-0 h-32 w-32 bg-orange-500/60 [clip-path:polygon(22%_0,32%_0,100%_68%,100%_78%)]" />
+    </>
+  );
+}
+
+/** Onda laranja com unidade e horário de funcionamento (do cadastro da unidade). */
+function Footer({ unit, hours }: { unit: string | null; hours: string | null }) {
+  const [now, setNow] = useState("");
+  useEffect(() => {
+    const tick = () => setNow(new Date().toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }));
+    tick(); const t = setInterval(tick, 30_000); return () => clearInterval(t);
+  }, []);
+  const short = unit?.split(/[–-]/).pop()?.trim() ?? "";
+  return (
+    <footer className="relative z-10 mt-4">
+      <svg viewBox="0 0 1200 90" preserveAspectRatio="none" className="block h-14 w-full" aria-hidden>
+        <defs><linearGradient id="wv" x1="0" x2="1"><stop offset="0" stopColor="#ea580c" /><stop offset="1" stopColor="#f59e0b" /></linearGradient></defs>
+        <path d="M0,60 C250,0 450,110 700,45 C900,0 1050,40 1200,20 L1200,90 L0,90 Z" fill="url(#wv)" opacity="0.45" />
+        <path d="M0,75 C300,25 500,110 760,60 C950,25 1080,55 1200,40 L1200,90 L0,90 Z" fill="url(#wv)" />
+      </svg>
+      <div className="flex items-center justify-center gap-5 bg-gradient-to-r from-orange-600 to-amber-500 px-6 pb-5 pt-1 text-lg font-semibold">
+        <span className="flex items-center gap-2"><MapPin className="h-5 w-5" /> Seu Elizes{short ? ` · ${short}` : ""}</span>
+        <span className="h-6 w-px bg-[#ffffff80]" />
+        <span className="flex items-center gap-2"><Clock className="h-5 w-5" /> {hours ?? now}</span>
+      </div>
+    </footer>
   );
 }
 
@@ -403,7 +472,7 @@ function ProCard({ name, photo, selected, onClick }: { name: string; photo?: str
   const none = name === "Sem preferência";
   return (
     <button type="button" onClick={onClick}
-      className={`overflow-hidden rounded-3xl bg-[#ffffff0f] text-center transition active:scale-[0.97] ${selected ? "ring-4 ring-orange-400" : "ring-1 ring-[#ffffff14]"}`}>
+      className={`overflow-hidden rounded-3xl bg-gradient-to-b from-[#1f1f24] to-[#121215] ring-1 ring-[#f9731640] text-center transition active:scale-[0.97] ${selected ? "ring-4 ring-orange-400" : "ring-1 ring-[#ffffff14]"}`}>
       <div className="flex aspect-[4/5] items-center justify-center bg-gradient-to-b from-[#ffffff14] to-[#ffffff05]">
         {photo ? (
           // eslint-disable-next-line @next/next/no-img-element
@@ -420,13 +489,20 @@ function ProCard({ name, photo, selected, onClick }: { name: string; photo?: str
 }
 
 function Keypad({ value, onChange, max }: { value: string; onChange: (v: string) => void; max: number }) {
-  const keys = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "⌫", "0", "C"];
+  const keys = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "C", "0", "⌫"];
   return (
-    <div className="mx-auto grid max-w-md grid-cols-3 gap-3">
-      {keys.map((k) => (
-        <button key={k} type="button" onClick={() => onChange(k === "⌫" ? value.slice(0, -1) : k === "C" ? "" : value.length < max ? value + k : value)}
-          className={`h-16 rounded-3xl text-3xl font-semibold active:scale-95 ${k === "⌫" || k === "C" ? "bg-[#ffffff0a] text-[#ffffffaa]" : "bg-[#ffffff14]"}`}>{k}</button>
-      ))}
+    <div className="grid w-full max-w-md grid-cols-3 gap-4">
+      {keys.map((k) => {
+        const fn = k === "C" || k === "⌫";
+        return (
+          <button key={k} type="button" aria-label={k === "C" ? "Limpar" : k === "⌫" ? "Apagar" : k}
+            onClick={() => onChange(k === "⌫" ? value.slice(0, -1) : k === "C" ? "" : value.length < max ? value + k : value)}
+            className="flex h-20 flex-col items-center justify-center rounded-full bg-[radial-gradient(ellipse_at_top,#3a2a20_0%,#141210_70%)] ring-2 ring-orange-500/70 shadow-[0_0_14px_rgba(249,115,22,0.3),inset_0_2px_6px_rgba(255,255,255,0.12)] active:scale-95 active:bg-orange-600">
+            {fn ? <>{k === "C" ? <Trash2 className="h-7 w-7" /> : <Delete className="h-8 w-8" />}<span className="text-base font-semibold">{k === "C" ? "Limpar" : "Apagar"}</span></>
+              : <span className="text-5xl font-bold">{k}</span>}
+          </button>
+        );
+      })}
     </div>
   );
 }
