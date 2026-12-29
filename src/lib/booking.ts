@@ -430,6 +430,7 @@ export async function listAppBarberSlots(params: { unitId: string; serviceId: st
   }
   const pros = await prisma.professional.findMany({ where: { unitId: unit.id, active: true, appbarberId: { in: rows.map((r) => r.employeeCode) } } });
   const limit = now.getTime() + (params.leadMin ?? minLeadMin) * 60000;
+  console.info("[agenda] horários AppBarber", JSON.stringify({ data: params.dateStr, servico: service.appbarberId, profissionaisAppBarber: rows.map((r) => r.employeeCode), cadastradosAqui: pros.map((p) => p.appbarberId), agora: zonedParts(now, unit.timezone).minutes, minimo: params.leadMin ?? minLeadMin }));
   return rows
     .map((r) => {
       const pro = pros.find((p) => p.appbarberId === r.employeeCode);

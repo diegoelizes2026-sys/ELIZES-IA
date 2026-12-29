@@ -140,7 +140,7 @@ async function call<T>(organizationId: string, path: string, opts: { method?: "G
     throw err;
   }
   // Diagnóstico (sem valores, só o formato) das consultas que o totem usa e que estão voltando vazias.
-  if (path === "/v1/invoice/search" || path === "/v1/appointments/history") {
+  if (path === "/v1/invoice/search" || path === "/v1/appointments/history" || path === "/v1/availability") {
     const d = (json as { data?: unknown }).data;
     console.info("[appbarber] formato", JSON.stringify({
       path, status: res.status, via: bridgeBase ? "ponte" : "direto", chaves: Object.keys(json ?? {}).slice(0, 10), tipoData: Array.isArray(d) ? "lista" : typeof d,
@@ -148,6 +148,10 @@ async function call<T>(organizationId: string, path: string, opts: { method?: "G
       erroItem: Array.isArray(d) && d[0] && typeof d[0] === "object" ? (d[0] as { error?: unknown; error_code?: unknown; result?: unknown }).error_code ?? null : undefined,
       resultItem: Array.isArray(d) && d[0] && typeof d[0] === "object" ? String((d[0] as { result?: unknown }).result ?? "").slice(0, 80) : undefined,
       tamanho: rawText.length, query: Object.keys(opts.query ?? {}),
+      ...(path === "/v1/availability" && Array.isArray(d) ? {
+        data: opts.query?.start_date, servico: opts.query?.service_code,
+        porProfissional: (d as { employee_code?: unknown; available?: { scheduling_time?: string }[] }[]).slice(0, 15).map((e) => ({ cod: e.employee_code, livres: (e.available ?? []).length, primeiro: e.available?.[0]?.scheduling_time, ultimo: e.available?.[(e.available?.length ?? 1) - 1]?.scheduling_time, camposHorario: e.available?.[0] ? Object.keys(e.available[0]) : undefined })),
+      } : {}),
     }));
   }
   return json.data as T;
