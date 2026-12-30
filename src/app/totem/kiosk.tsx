@@ -766,8 +766,13 @@ export function Kiosk({ paired, unitName, hours }: { paired: boolean; unitName: 
           </svg>
           <div ref={liqInner} className="absolute inset-0 bg-[#0b0b0d]">
           {slides.length > 0 ? slides.map((sl, i) => (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img key={sl.id} src={sl.src} alt={sl.title ?? "Promoção"} className={`absolute inset-0 h-full w-full object-contain transition-opacity duration-1000 ${i === slideIdx % slides.length ? "totem-kenburns opacity-100" : "opacity-0"}`} />
+            // Arte inteira acima da barra "Toque para começar"; as sobras são preenchidas com a mesma arte desfocada.
+            <div key={sl.id} className={`absolute inset-0 transition-opacity duration-1000 ${i === slideIdx % slides.length ? "opacity-100" : "opacity-0"}`}>
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={sl.src} alt="" aria-hidden className="absolute inset-0 h-full w-full scale-110 object-cover opacity-60 blur-2xl" />
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={sl.src} alt={sl.title ?? "Promoção"} className={`absolute inset-x-0 top-0 h-[calc(100%-6.5rem-env(safe-area-inset-bottom))] w-full object-contain drop-shadow-[0_10px_40px_rgba(0,0,0,0.6)] ${i === slideIdx % slides.length ? "totem-kenburns" : ""}`} />
+            </div>
           )) : (
             <div className="absolute inset-0 flex flex-col items-center justify-center gap-10 bg-[url(/totem/bg-home.webp)] bg-cover bg-center px-10 text-center">
               <div aria-hidden className="absolute inset-0 bg-[#000000a6]" />
