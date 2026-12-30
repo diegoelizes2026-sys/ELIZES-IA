@@ -333,7 +333,7 @@ export function Kiosk({ paired, unitName, hours }: { paired: boolean; unitName: 
 
   return (
     <div onContextMenu={(e) => e.preventDefault()}
-      className="totem-root relative flex min-h-dvh flex-col overflow-hidden bg-[#0b0b0d] bg-[url(/totem/bg-home.webp)] bg-cover bg-center bg-no-repeat pb-[env(safe-area-inset-bottom)] text-[#ffffff] select-none">
+      className="totem-root relative flex min-h-dvh flex-col overflow-hidden bg-[#0b0b0d] bg-[url(/totem/bg-home.webp)] bg-cover bg-center bg-no-repeat pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] text-[#ffffff] select-none">
       {/* Fundo mais escuro nas telas internas: textos e horários ficam legíveis por cima da foto. */}
       {screen.s !== "home" && <div aria-hidden className="pointer-events-none absolute inset-0 bg-gradient-to-b from-[#00000059] via-[#000000a6] to-[#000000d9]" />}
       {screen.s !== "home" && screen.s !== "pair" && screen.s !== "phone" && (
