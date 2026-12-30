@@ -67,6 +67,7 @@ const METHODS: { id: Method; short: string; img: string; imgClass: string; tile:
   { id: "DEBITO", short: "Débito", img: "/totem/cartao.webp", imgClass: "", tile: "bg-violet-950/60 ring-4 ring-violet-500 shadow-[0_0_30px_rgba(139,92,246,0.5)]" },
 ];
 const IDLE_MS = 90_000;
+const WARN_S = 15;
 
 function Big({ children, onClick, className = "", disabled }: { children: React.ReactNode; onClick?: () => void; className?: string; disabled?: boolean }) {
   return (
@@ -163,6 +164,8 @@ export function Kiosk({ paired, unitName, hours }: { paired: boolean; unitName: 
   const [quiet, setQuiet] = useState(false);
   const [pick, setPick] = useState<{ startsAt: string; time: string; professionalId: string; professionalName: string } | null>(null);
   const idle = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // Confirmação dentro do totem (a caixa padrão do navegador é pequena e quebra a tela cheia).
+  const [ask, setAsk] = useState<{ text: string; yes: string; onYes: () => void } | null>(null);
 
   // Página aberta há muito tempo pode estar com a versão antiga do sistema: ao voltar ao início, recarrega
   // (o tablet continua ativado). Assim correções publicadas chegam ao totem sem ninguém mexer.
@@ -172,20 +175,57 @@ export function Kiosk({ paired, unitName, hours }: { paired: boolean; unitName: 
     if (Date.now() - loadedAt.current > 15 * 60000) { window.location.reload(); return; }
     setScreen((cur) => (cur.s === "pair" ? cur : { s: "home" }));
     setPhone(""); setClient(null); setName(""); setError(null);
-    setPro(undefined); setServiceIds([]); setDay(null); setSlots(null); setPick(null); setObs(""); setObsOpen(false); setQuiet(false);
+    setPro(undefined); setServiceIds([]); setDay(null); setSlots(null); setPick(null); setObs(""); setObsOpen(false); setQuiet(false); setAsk(null);
   }, []);
 
   // Volta ao início depois de 90 s sem toque (menos durante um pagamento em andamento).
+  // Nos últimos 15 s aparece "Ainda está aí?" com contagem; qualquer toque continua de onde parou.
+  const [warn, setWarn] = useState<number | null>(null);
+  const warnTick = useRef<ReturnType<typeof setInterval> | null>(null);
   useEffect(() => {
-    const arm = () => {
+    let warnAt: ReturnType<typeof setTimeout> | null = null;
+    const clear = () => {
       if (idle.current) clearTimeout(idle.current);
+      if (warnAt) clearTimeout(warnAt);
+      if (warnTick.current) clearInterval(warnTick.current);
+      setWarn(null);
+    };
+    const arm = () => {
+      clear();
       if (screen.s === "paying" || screen.s === "pair" || screen.s === "home") return;
-      idle.current = setTimeout(reset, screen.s === "done" ? 15_000 : IDLE_MS);
+      if (screen.s === "done") { idle.current = setTimeout(reset, 15_000); return; }
+      warnAt = setTimeout(() => {
+        setWarn(WARN_S);
+        warnTick.current = setInterval(() => setWarn((w) => (w && w > 1 ? w - 1 : w)), 1000);
+      }, IDLE_MS - WARN_S * 1000);
+      idle.current = setTimeout(() => { clear(); reset(); }, IDLE_MS);
     };
     arm();
     window.addEventListener("pointerdown", arm);
-    return () => { window.removeEventListener("pointerdown", arm); if (idle.current) clearTimeout(idle.current); };
+    return () => { window.removeEventListener("pointerdown", arm); clear(); };
   }, [screen, reset]);
+
+  // Tela sempre acesa enquanto o totem está aberto (o sistema libera ao sair do app ou ao bloquear).
+  useEffect(() => {
+    type Lock = { release: () => Promise<void> };
+    const nav = navigator as Navigator & { wakeLock?: { request: (t: "screen") => Promise<Lock> } };
+    let lock: Lock | null = null;
+    const ask = () => { if (document.visibilityState === "visible" && nav.wakeLock) nav.wakeLock.request("screen").then((l) => { lock = l; }).catch(() => { /* aparelho não permite */ }); };
+    ask();
+    document.addEventListener("visibilitychange", ask);
+    return () => { document.removeEventListener("visibilitychange", ask); void lock?.release().catch(() => {}); };
+  }, []);
+
+  // Aberto no navegador (fora do app instalado): no primeiro toque pede tela cheia, quando o aparelho permite.
+  useEffect(() => {
+    const standalone = window.matchMedia("(display-mode: standalone), (display-mode: fullscreen)").matches;
+    if (standalone) return;
+    const go = () => { if (!document.fullscreenElement) document.documentElement.requestFullscreen?.().catch(() => { /* não suportado */ }); };
+    window.addEventListener("pointerdown", go, { once: true });
+    return () => window.removeEventListener("pointerdown", go);
+  }, []);
+
+
 
   // Tablet já ativado: se o navegador perdeu o cookie, reativa com a cópia guardada, sem pedir código.
   const [restoring, setRestoring] = useState(!paired);
@@ -292,12 +332,15 @@ export function Kiosk({ paired, unitName, hours }: { paired: boolean; unitName: 
   })();
 
   return (
-    <div className="relative flex min-h-dvh flex-col overflow-hidden bg-[#0b0b0d] bg-[url(/totem/bg.webp)] bg-cover bg-top bg-no-repeat text-[#ffffff] select-none">
+    <div onContextMenu={(e) => e.preventDefault()}
+      className="totem-root relative flex min-h-dvh flex-col overflow-hidden bg-[#0b0b0d] bg-[url(/totem/bg.webp)] bg-cover bg-top bg-no-repeat pb-[env(safe-area-inset-bottom)] text-[#ffffff] select-none">
+      {/* Fundo mais escuro nas telas internas: textos e horários ficam legíveis por cima da foto. */}
+      {screen.s !== "home" && <div aria-hidden className="pointer-events-none absolute inset-0 bg-gradient-to-b from-[#00000059] via-[#000000a6] to-[#000000d9]" />}
       {screen.s !== "home" && screen.s !== "pair" && screen.s !== "phone" && (
         <TopBar name={first} onBack={backTo ? () => go(backTo) : undefined} onExit={screen.s === "paying" && payBusy ? undefined : reset} />
       )}
 
-      <main className="relative z-10 mx-auto flex w-full max-w-3xl flex-1 flex-col gap-5 px-8 pt-6">
+      <main className={`relative z-10 mx-auto flex w-full flex-1 flex-col gap-5 px-8 pt-6 ${screen.s === "home" || screen.s === "phone" || screen.s === "services" || screen.s === "pro" ? "max-w-3xl landscape:max-w-6xl" : "max-w-3xl landscape:max-w-4xl"}`}>
         {error && <div className="rounded-2xl border border-[#f8717166] bg-[#ef444426] px-5 py-4 text-lg text-[#fecaca]">{error}</div>}
 
         {screen.s === "pair" && <div className="my-auto">{restoring
@@ -305,14 +348,16 @@ export function Kiosk({ paired, unitName, hours }: { paired: boolean; unitName: 
           : <Pair onDone={(u, token) => { try { localStorage.setItem(DEVICE_KEY, token); } catch { /* ignora */ } setUnit(u); setError(null); setScreen({ s: "home" }); }} setError={setError} />}</div>}
 
         {screen.s === "home" && (
-          <div className="my-auto flex flex-col items-center gap-7 pb-2 text-center">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src="/logo.png" alt="Seu Elizes Barbershop Prime" className="h-44 w-auto drop-shadow-[0_0_30px_rgba(249,115,22,0.35)]" />
-            <h1 className="text-6xl font-black italic leading-[1.05] tracking-tight drop-shadow-[0_4px_16px_rgba(0,0,0,0.6)]">
-              Seja muito<br /><span className="bg-gradient-to-r from-orange-400 to-amber-400 bg-clip-text pr-2 text-transparent">bem-vindo</span>
-            </h1>
-            <div className="flex items-center gap-2 text-xl text-[#ffffffcc]">Toque para começar <ChevronDown className="totem-nudge h-8 w-8 text-orange-400" /></div>
-            <div className="grid w-full max-w-xl gap-5">
+          <div className="my-auto flex flex-col items-center gap-7 pb-2 text-center landscape:flex-row landscape:justify-center landscape:gap-14">
+            <div className="flex flex-col items-center gap-7 landscape:gap-5">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src="/logo.png" alt="Seu Elizes Barbershop Prime" className="h-44 w-auto drop-shadow-[0_0_30px_rgba(249,115,22,0.35)] landscape:h-40" />
+              <h1 className="text-6xl font-black italic leading-[1.05] tracking-tight drop-shadow-[0_4px_16px_rgba(0,0,0,0.6)]">
+                Seja muito<br /><span className="bg-gradient-to-r from-orange-400 to-amber-400 bg-clip-text pr-2 text-transparent">bem-vindo</span>
+              </h1>
+              <div className="flex items-center gap-2 text-xl text-[#ffffffcc]">Toque para começar <ChevronDown className="totem-nudge h-8 w-8 text-orange-400 landscape:-rotate-90" /></div>
+            </div>
+            <div className="grid w-full max-w-xl gap-5 landscape:max-w-lg">
               <HomeButton img="/totem/agenda.webp" a="Já tenho" b="agendamento" onClick={() => choose("appts")} />
               <div className="relative grid">
                 <HomeButton img="/totem/tesoura.webp" a="Agendar" b="horário" primary disabled={pending} onClick={() => choose("book")} />
@@ -328,7 +373,8 @@ export function Kiosk({ paired, unitName, hours }: { paired: boolean; unitName: 
         )}
 
         {screen.s === "phone" && (
-          <div className="my-auto flex flex-col items-center gap-6 pb-4 text-center">
+          <div className="my-auto grid w-full justify-items-center gap-6 pb-4 text-center landscape:grid-cols-2 landscape:items-center landscape:gap-x-12">
+            <div className="flex w-full flex-col items-center gap-6">
             <div className="relative flex w-full items-start justify-center">
               <button onClick={() => go({ s: "home" })} aria-label="Voltar"
                 className="absolute left-0 top-2 flex h-16 w-16 items-center justify-center rounded-2xl bg-[#00000080] ring-2 ring-orange-500 shadow-[0_0_18px_rgba(249,115,22,0.35)] active:scale-95">
@@ -344,12 +390,17 @@ export function Kiosk({ paired, unitName, hours }: { paired: boolean; unitName: 
             <div className="w-full max-w-lg rounded-[28px] bg-[#00000080] py-4 text-5xl font-bold tracking-wide ring-2 ring-orange-500 shadow-[0_0_28px_rgba(249,115,22,0.35)]">
               {fmtPhone(phone) || <span className="text-[#ffffff40]">(DDD) 9____-____</span>}
             </div>
-            <Keypad value={phone} onChange={setPhone} max={11} />
+            </div>
+            <div className="flex w-full flex-col items-center gap-6 landscape:row-span-2">
+              <Keypad value={phone} onChange={setPhone} max={11} />
+            </div>
+            <div className="flex w-full flex-col items-center gap-6">
             <button type="button" onClick={() => lookup(screen.intent)} disabled={pending || phone.length < 10}
               className="flex w-full max-w-lg items-center justify-center gap-3 rounded-[28px] bg-gradient-to-b from-orange-400 to-orange-600 py-5 text-3xl font-black tracking-wide shadow-[0_0_40px_rgba(249,115,22,0.5)] ring-1 ring-orange-300/60 active:scale-[0.99] disabled:opacity-40 disabled:shadow-none">
               {pending ? "CONSULTANDO…" : <>CONTINUAR <ChevronRight className="h-9 w-9" strokeWidth={3} /></>}
             </button>
             <p className="flex items-center gap-3 text-left text-base text-[#ffffffcc]"><Lock className="h-7 w-7 shrink-0" /> Seus dados são protegidos e usados<br />apenas para o seu atendimento.</p>
+            </div>
           </div>
         )}
 
@@ -381,7 +432,7 @@ export function Kiosk({ paired, unitName, hours }: { paired: boolean; unitName: 
                   {a.cancelRequested ? (
                     <span className="self-center text-[#ffffff99]">Cancelamento pedido à recepção</span>
                   ) : (
-                    <Big disabled={pending} onClick={() => { if (confirm("Pedir à recepção o cancelamento deste horário?")) start(async () => handle(await cancelRequestAction(phone, a.code, client.firstName), (msg) => { void refreshClient(); go({ s: "done", title: "Pedido enviado", text: msg, tone: "ok" }); })); }} className="border border-[#ffffff33] bg-transparent text-lg">
+                    <Big disabled={pending} onClick={() => setAsk({ text: `Pedir à recepção o cancelamento do horário de ${a.today ? "hoje" : dayLong(a.date)} às ${a.time}?`, yes: "Sim, pedir cancelamento", onYes: () => start(async () => handle(await cancelRequestAction(phone, a.code, client.firstName), (msg) => { void refreshClient(); go({ s: "done", title: "Pedido enviado", text: msg, tone: "ok" }); })) })} className="border border-[#ffffff33] bg-transparent text-lg">
                       Pedir cancelamento
                     </Big>
                   )}
@@ -394,8 +445,8 @@ export function Kiosk({ paired, unitName, hours }: { paired: boolean; unitName: 
         {screen.s === "services" && catalog && (
           <>
             <Title a="Selecionar" b="serviço" />
-            <p className="-mt-3 text-lg text-[#ffffff99]">Toque no serviço · dá para adicionar outro na hora de escolher o horário</p>
-            <div className="space-y-3 pb-6">
+            <p className="-mt-3 text-center text-xl text-[#ffffffb3]">Toque no serviço · dá para adicionar outro na hora de escolher o horário</p>
+            <div className="grid gap-4 pb-6 landscape:grid-cols-2">
               {catalog.services.map((s) => (
                 <button key={s.id} type="button" disabled={pending} onClick={() => start(async () => {
                   // Profissionais com horário livre HOJE para este serviço, direto do AppBarber.
@@ -405,13 +456,13 @@ export function Kiosk({ paired, unitName, hours }: { paired: boolean; unitName: 
                   setOpenToday(r.ok ? r.data.map((x) => x.professionalId) : null);
                   go({ s: "pro" });
                 })}
-                  className="flex w-full items-center justify-between gap-4 rounded-3xl bg-gradient-to-b from-[#1f1f24] to-[#121215] px-6 py-4 text-left ring-1 ring-[#f9731640] active:scale-[0.99] active:ring-2 active:ring-orange-400">
-                  <SvcIcon name={s.name} img={s.imageUrl} size="h-14 w-14" />
-                  <div className="flex-1">
-                    <div className="text-xl font-semibold">{s.name}</div>
-                    <div className="text-[#ffffff99]">{s.durationMin} min{s.priceCents > 0 ? ` · ${brl(s.priceCents)}` : ""}</div>
+                  className="flex min-h-24 w-full items-center justify-between gap-5 rounded-3xl bg-gradient-to-b from-[#1f1f24] to-[#121215] px-6 py-5 text-left ring-1 ring-[#f9731640] active:scale-[0.99] active:ring-2 active:ring-orange-400 disabled:opacity-60">
+                  <SvcIcon name={s.name} img={s.imageUrl} size="h-16 w-16" />
+                  <div className="min-w-0 flex-1">
+                    <div className="text-2xl font-semibold leading-tight">{s.name}</div>
+                    <div className="mt-1 text-xl text-[#ffffffb3]">{s.durationMin} min{s.priceCents > 0 ? <> · <b className="text-emerald-300">{brl(s.priceCents)}</b></> : ""}</div>
                   </div>
-                  <ChevronRight className="h-8 w-8 shrink-0 text-orange-400" />
+                  <ChevronRight className="h-10 w-10 shrink-0 text-orange-400" />
                 </button>
               ))}
               {!catalog.services.length && <p className="text-lg text-[#ffffff99]">Nenhum serviço disponível para agendar no tablet. Fale com a recepção.</p>}
@@ -427,8 +478,8 @@ export function Kiosk({ paired, unitName, hours }: { paired: boolean; unitName: 
           return (
           <>
             <Title a="Selecionar" b="Profissional" icon={Scissors} />
-            <p className="-mt-3 text-lg text-[#ffffff99]">{chosen.map((x) => x.name).join(" + ")} · toque no profissional</p>
-            <div className="grid grid-cols-2 gap-5 pb-6">
+            <p className="-mt-3 text-center text-xl text-[#ffffffb3]">{chosen.map((x) => x.name).join(" + ")} · toque no profissional</p>
+            <div className="grid grid-cols-2 gap-5 pb-6 landscape:grid-cols-4">
               {pros.map((p) => <ProCard key={p.id} selected={false} name={p.name} photo={p.photoUrl} onClick={() => pickPro(p)} />)}
               <ProCard selected={false} name="Sem preferência" onClick={() => pickPro(null)} />
             </div>
@@ -453,7 +504,7 @@ export function Kiosk({ paired, unitName, hours }: { paired: boolean; unitName: 
                 return (
                   <button key={d} type="button" onClick={() => loadDay(d)} disabled={pending} className="flex flex-col items-center gap-2 active:scale-95">
                     <span className="text-lg text-[#ffffff99]">{WEEK_FULL[x.dow]!.slice(0, 3)}</span>
-                    <span className={`flex h-16 w-16 items-center justify-center rounded-full text-3xl font-bold ${on ? "bg-gradient-to-b from-orange-400 to-orange-600 shadow-[0_0_24px_rgba(249,115,22,0.6)]" : "ring-1 ring-[#ffffff26]"}`}>{x.d}</span>
+                    <span className={`flex h-[4.5rem] w-[4.5rem] items-center justify-center rounded-full text-3xl font-bold ${on ? "bg-gradient-to-b from-orange-400 to-orange-600 shadow-[0_0_24px_rgba(249,115,22,0.6)]" : "ring-1 ring-[#ffffff26]"}`}>{x.d}</span>
                   </button>
                 );
               })}
@@ -463,7 +514,7 @@ export function Kiosk({ paired, unitName, hours }: { paired: boolean; unitName: 
                 const n = times.filter((t) => p.test(t.time)).length;
                 return (
                   <button key={p.id} type="button" onClick={() => setPeriod(p.id)}
-                    className={`rounded-full px-6 py-2 text-lg ${period === p.id ? "bg-[#ffffff] font-semibold text-[#0d0d10]" : "text-[#ffffffaa] ring-1 ring-[#ffffff26]"} ${n ? "" : "opacity-40"}`}>
+                    className={`rounded-full px-7 py-3 text-xl ${period === p.id ? "bg-[#ffffff] font-semibold text-[#0d0d10]" : "text-[#ffffffaa] ring-1 ring-[#ffffff26]"} ${n ? "" : "opacity-40"}`}>
                     {p.label}{slots ? ` (${n})` : ""}
                   </button>
                 );
@@ -471,10 +522,10 @@ export function Kiosk({ paired, unitName, hours }: { paired: boolean; unitName: 
             </div>
             {slots === null && <p className="text-center text-xl text-[#ffffff99]">Consultando horários livres…</p>}
             {slots && !periodTimes.length && <p className="text-center text-xl text-[#ffffff99]">{times.length ? "Sem horários neste período. Veja os outros períodos." : "Sem horários livres neste dia. Escolha outro dia."}</p>}
-            <div className="grid grid-cols-4 gap-3">
+            <div className="grid grid-cols-4 gap-3 landscape:grid-cols-5">
               {periodTimes.map((t) => (
                 <button key={t.time} type="button" onClick={() => setPick(t)}
-                  className={`rounded-2xl py-4 text-2xl font-semibold active:scale-95 ${pick?.time === t.time ? "bg-orange-500 text-[#ffffff] shadow-[0_0_20px_rgba(249,115,22,0.5)]" : "bg-[#ffffff12] ring-1 ring-[#ffffff1a]"}`}>{t.time}</button>
+                  className={`rounded-2xl py-5 text-3xl font-semibold active:scale-95 ${pick?.time === t.time ? "bg-orange-500 text-[#ffffff] shadow-[0_0_20px_rgba(249,115,22,0.5)]" : "bg-[#1d1d22f2] ring-1 ring-[#ffffff33]"}`}>{t.time}</button>
               ))}
             </div>
 
@@ -637,6 +688,30 @@ export function Kiosk({ paired, unitName, hours }: { paired: boolean; unitName: 
         )}
       </main>
       {screen.s === "home" && <Footer unit={unit} hours={hours} />}
+
+      {warn !== null && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#000000cc] p-8">
+          <div className="w-full max-w-lg space-y-6 rounded-[32px] bg-gradient-to-b from-[#26262b] to-[#111114] p-8 text-center ring-2 ring-orange-500 shadow-[0_0_50px_rgba(249,115,22,0.45)]">
+            <div className="mx-auto flex h-28 w-28 items-center justify-center rounded-full bg-orange-500 text-6xl font-black shadow-[0_0_30px_rgba(249,115,22,0.6)]">{warn}</div>
+            <h2 className="text-4xl font-black italic">Ainda está aí?</h2>
+            <p className="text-2xl text-[#ffffffcc]">Toque na tela para continuar. Senão, o totem volta ao início.</p>
+            <button type="button" className="w-full rounded-[24px] bg-gradient-to-b from-orange-400 to-orange-600 py-5 text-3xl font-black">CONTINUAR</button>
+          </div>
+        </div>
+      )}
+
+      {ask && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#000000cc] p-8">
+          <div className="w-full max-w-lg space-y-6 rounded-[32px] bg-gradient-to-b from-[#26262b] to-[#111114] p-8 text-center ring-2 ring-orange-500">
+            <AlertTriangle className="mx-auto h-20 w-20 text-amber-400" />
+            <p className="text-3xl font-bold leading-snug">{ask.text}</p>
+            <div className="grid gap-4">
+              <button type="button" onClick={() => { const f = ask.onYes; setAsk(null); f(); }} className="rounded-[24px] bg-gradient-to-b from-red-500 to-red-700 py-5 text-2xl font-black">{ask.yes}</button>
+              <button type="button" onClick={() => setAsk(null)} className="rounded-[24px] py-5 text-2xl font-bold ring-2 ring-[#ffffff4d]">Não, voltar</button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

@@ -64,3 +64,9 @@ section.rounded-2xl { box-shadow: 0 1px 2px rgb(16 16 20 / 0.04); }
 .totem-ripple { animation: totem-ripple 1.6s ease-out infinite; }
 .totem-nudge { animation: totem-nudge 1s ease-in-out infinite; }
 @media (prefers-reduced-motion: reduce) { .totem-tap, .totem-ripple, .totem-nudge { animation: none; } }
+
+/* Totem (tablet): sem zoom por toque duplo, sem "puxar para atualizar", sem menu de toque longo e sem arrastar imagens. */
+html:has(.totem-root), body:has(.totem-root) { overscroll-behavior: none; }
+.totem-root { touch-action: manipulation; overscroll-behavior: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
+.totem-root img { -webkit-user-drag: none; user-select: none; pointer-events: none; }
+.totem-root textarea, .totem-root input { user-select: text; -webkit-touch-callout: default; }

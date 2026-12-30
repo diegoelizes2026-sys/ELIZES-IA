@@ -5,7 +5,7 @@
   "start_url": "/totem",
   "scope": "/totem",
   "display": "fullscreen",
-  "orientation": "portrait",
+  "orientation": "any",
   "background_color": "#0b0b0d",
   "theme_color": "#0b0b0d",
   "lang": "pt-BR",
