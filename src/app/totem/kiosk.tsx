@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { Scissors, CreditCard, Pointer, MapPin, Clock, ArrowLeft, Smartphone, Trash2, Delete, ChevronRight, Lock, LogOut, User, CheckCircle2, ReceiptText, CalendarDays, CalendarCheck, Smartphone as Pos, XCircle, AlertTriangle, type LucideIcon } from "lucide-react";
 import {
-  pairAction, restoreAction, lookupAction, checkInAction, cancelRequestAction, startPaymentAction, paymentStatusAction, cancelPaymentAction,
+  slidesAction, pairAction, restoreAction, lookupAction, checkInAction, cancelRequestAction, startPaymentAction, paymentStatusAction, cancelPaymentAction,
   catalogAction, slotsAction, bookAction, type KioskResult,
 } from "./actions";
 
@@ -68,6 +68,9 @@ const METHODS: { id: Method; short: string; img: string; imgClass: string; tile:
 ];
 const IDLE_MS = 90_000;
 const WARN_S = 15;
+/** Sem ninguém usando a tela inicial por este tempo, o totem passa as promoções (tela de descanso). */
+const ATTRACT_MS = 40_000;
+const SLIDE_MS = 7_000;
 
 function Big({ children, onClick, className = "", disabled }: { children: React.ReactNode; onClick?: () => void; className?: string; disabled?: boolean }) {
   return (
@@ -204,6 +207,41 @@ export function Kiosk({ paired, unitName, hours }: { paired: boolean; unitName: 
     window.addEventListener("pointerdown", arm);
     return () => { window.removeEventListener("pointerdown", arm); clear(); };
   }, [screen, reset]);
+
+  // Tela de descanso: parado no Bem-vindo, passa as promoções cadastradas no painel. Um toque faz o efeito de água
+  // e volta ao Bem-vindo. Sem promoções cadastradas, mostra a logo e os serviços com preço (dados do AppBarber).
+  const [attract, setAttract] = useState(false);
+  const [slides, setSlides] = useState<{ id: string; title: string | null; src: string }[]>([]);
+  const [slideIdx, setSlideIdx] = useState(0);
+  const [splash, setSplash] = useState<{ x: number; y: number } | null>(null);
+  useEffect(() => {
+    if (screen.s !== "home" || attract) return;
+    let t: ReturnType<typeof setTimeout>;
+    const arm = () => {
+      clearTimeout(t);
+      t = setTimeout(() => {
+        // Parado há tempo e com versão antiga aberta: aproveita que ninguém está usando para atualizar.
+        if (Date.now() - loadedAt.current > 15 * 60000) { window.location.reload(); return; }
+        void slidesAction().then((r) => { if (r.ok) { setSlides(r.data); setSlideIdx(0); } });
+        if (!catalog) void catalogAction().then((r) => { if (r.ok) setCatalog(r.data); });
+        setAttract(true);
+      }, ATTRACT_MS);
+    };
+    arm();
+    window.addEventListener("pointerdown", arm);
+    return () => { clearTimeout(t); window.removeEventListener("pointerdown", arm); };
+  }, [screen.s, attract, catalog]);
+  useEffect(() => {
+    if (!attract || splash) return;
+    const n = Math.max(slides.length, 1);
+    const t = setInterval(() => setSlideIdx((i) => (i + 1) % n), SLIDE_MS);
+    return () => clearInterval(t);
+  }, [attract, slides.length, splash]);
+  const wake = (e: React.PointerEvent) => {
+    if (splash) return;
+    setSplash({ x: e.clientX, y: e.clientY });
+    setTimeout(() => { setAttract(false); setSplash(null); setScreen({ s: "home" }); }, 750);
+  };
 
   // Tela sempre acesa enquanto o totem está aberto. O iPad às vezes recusa ou solta o pedido (principalmente no
   // app instalado pela Tela de Início): então pedimos de novo a cada toque e, se não houver como, tocamos um vídeo
@@ -694,6 +732,49 @@ export function Kiosk({ paired, unitName, hours }: { paired: boolean; unitName: 
       </main>
       {screen.s === "home" && <Footer unit={unit} hours={hours} />}
       <video ref={keepVideo} src="/totem/keepawake.mp4" muted playsInline loop preload="auto" aria-hidden className="pointer-events-none fixed left-0 top-0 h-px w-px opacity-[0.01]" />
+
+      {attract && (
+        <div onPointerDown={wake} className={`fixed inset-0 z-40 overflow-hidden bg-[#0b0b0d] ${splash ? "totem-attract-out" : "totem-attract-in"}`}>
+          {slides.length > 0 ? slides.map((sl, i) => (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img key={sl.id} src={sl.src} alt={sl.title ?? "Promoção"} className={`absolute inset-0 h-full w-full object-contain transition-opacity duration-1000 ${i === slideIdx % slides.length ? "totem-kenburns opacity-100" : "opacity-0"}`} />
+          )) : (
+            <div className="absolute inset-0 flex flex-col items-center justify-center gap-10 bg-[url(/totem/bg-home.webp)] bg-cover bg-center px-10 text-center">
+              <div aria-hidden className="absolute inset-0 bg-[#000000a6]" />
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src="/logo.png" alt="Seu Elizes" className="totem-kenburns relative h-56 w-auto" />
+              <h2 className="relative text-6xl font-black uppercase leading-tight">Agende seu<br /><span className="text-orange-500">horário aqui</span></h2>
+              {catalog && catalog.services.length > 0 && (
+                <div className="relative grid w-full max-w-3xl grid-cols-2 gap-4 landscape:grid-cols-3">
+                  {catalog.services.slice(0, 6).map((sv) => (
+                    <div key={sv.id} className="flex items-center gap-4 rounded-2xl bg-[#1c1c20eb] p-4 text-left ring-1 ring-[#ffffff26]">
+                      <SvcIcon name={sv.name} img={sv.imageUrl} size="h-14 w-14" />
+                      <div className="min-w-0"><div className="truncate text-xl font-bold">{sv.name}</div>{sv.priceCents > 0 && <div className="text-xl font-semibold text-emerald-300">{brl(sv.priceCents)}</div>}</div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+          <div className="absolute inset-x-0 bottom-0 flex items-center justify-center gap-4 border-t-4 border-orange-500 bg-[#0b0b0de6] py-6 pb-[calc(1.5rem+env(safe-area-inset-bottom))] text-3xl font-black uppercase">
+            <span className="relative flex h-12 w-12 items-center justify-center">
+              <span aria-hidden className="totem-ripple absolute left-[8px] top-[-4px] h-8 w-8 rounded-full border-[3px] border-orange-400" />
+              <Pointer className="totem-tap relative h-11 w-11 text-orange-500" strokeWidth={2} />
+            </span>
+            <span className="totem-blink">Toque para começar</span>
+          </div>
+          {slides.length > 1 && (
+            <div className="absolute inset-x-0 bottom-28 flex justify-center gap-2">
+              {slides.map((sl, i) => <span key={sl.id} className={`h-2.5 rounded-full transition-all ${i === slideIdx % slides.length ? "w-8 bg-orange-500" : "w-2.5 bg-[#ffffff66]"}`} />)}
+            </div>
+          )}
+          {splash && (
+            <div aria-hidden className="pointer-events-none absolute" style={{ left: splash.x, top: splash.y }}>
+              {[0, 120, 240].map((d) => <span key={d} className="totem-water absolute -left-10 -top-10 h-20 w-20 rounded-full border-4 border-[#ffffffcc] bg-[#f9731633]" style={{ animationDelay: `${d}ms` }} />)}
+            </div>
+          )}
+        </div>
+      )}
 
       {warn !== null && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#000000cc] p-8">

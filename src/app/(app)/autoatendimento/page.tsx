@@ -10,6 +10,7 @@ import { ActionForm } from "@/components/action-form";
 import {
   saveMercadoPagoAction, listTerminalsAction, saveUnitTerminalAction, setPdvModeAction, loadPaymentTypesAction,
   createDeviceAction, newPairingCodeAction, disableDeviceAction, resolveRequestAction, recheckPaymentAction,
+  uploadSlideAction, toggleSlideAction, deleteSlideAction,
 } from "./actions";
 
 export const dynamic = "force-dynamic";
@@ -21,12 +22,13 @@ const INV_COLOR: Record<string, BadgeColor> = { FECHADA: "green", PENDENTE: "gra
 export default async function AutoatendimentoPage() {
   const user = await requireUser("integrations.manage");
   const orgId = user.organizationId;
-  const [mp, units, devices, requests, payments] = await Promise.all([
+  const [mp, units, devices, requests, payments, slides] = await Promise.all([
     getIntegration<MercadoPagoConfig, MercadoPagoSecrets>(orgId, "MERCADOPAGO"),
     prisma.unit.findMany({ where: { organizationId: orgId, appbarberCode: { not: null } }, orderBy: [{ isPilot: "desc" }, { name: "asc" }] }),
     prisma.totemDevice.findMany({ where: { organizationId: orgId }, include: { unit: { select: { name: true } } }, orderBy: { createdAt: "desc" } }),
     prisma.totemRequest.findMany({ where: { organizationId: orgId, kind: "CANCELAMENTO", status: "PENDENTE" }, include: { unit: { select: { name: true } } }, orderBy: { createdAt: "asc" } }),
     prisma.totemPayment.findMany({ where: { organizationId: orgId }, include: { unit: { select: { name: true } } }, orderBy: { createdAt: "desc" }, take: 40 }),
+    prisma.totemSlide.findMany({ where: { organizationId: orgId }, select: { id: true, title: true, active: true, createdAt: true, unit: { select: { name: true } } }, orderBy: [{ position: "asc" }, { createdAt: "asc" }] }),
   ]);
   const attention = payments.filter((p) => p.status === "VERIFICAR" || (p.status === "APROVADO" && p.invoiceStatus !== "FECHADA"));
   const base = process.env.APP_URL ?? "";
@@ -128,6 +130,48 @@ export default async function AutoatendimentoPage() {
           </Card>
         );
       })}
+
+      <Card title="Promoções do totem (tela de descanso)" subtitle="Quando ninguém usa o totem por 40 segundos, ele passa estas imagens. Ao tocar, vai para o Bem-vindo. Só aparece o que estiver ativo aqui.">
+        <ActionForm action={uploadSlideAction} submitLabel="Adicionar promoção" resetOnSuccess className="grid gap-3 md:grid-cols-3 md:items-start">
+          <Field label="Imagem (JPG, PNG ou WebP, até 3 MB)" hint="De preferência em pé, 3:4 (ex.: 1086×1448), como a tela do tablet.">
+            <input name="image" type="file" accept="image/jpeg,image/png,image/webp" required className="block w-full text-sm text-ink-300 file:mr-3 file:rounded-lg file:border-0 file:bg-brand-500 file:px-3 file:py-2 file:text-sm file:font-medium file:text-white" />
+          </Field>
+          <Field label="Nome interno (opcional)"><Input name="title" maxLength={80} placeholder="Ex.: Corte + barba sexta" /></Field>
+          <Field label="Em qual totem">
+            <Select name="unitId" defaultValue="">
+              <option value="">Todas as unidades</option>
+              {units.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
+            </Select>
+          </Field>
+        </ActionForm>
+        {slides.length === 0 ? (
+          <p className="mt-4 text-sm text-ink-400">Nenhuma promoção cadastrada. Sem promoções, a tela de descanso mostra a logo e os serviços com preço (do AppBarber).</p>
+        ) : (
+          <div className="mt-4 grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-5">
+            {slides.map((sl) => (
+              <div key={sl.id} className="overflow-hidden rounded-xl border border-ink-700 bg-ink-900">
+                <div className="relative aspect-[3/4] bg-ink-800">
+                  {sl.active
+                    // eslint-disable-next-line @next/next/no-img-element
+                    ? <img src={`/api/totem/slides/${sl.id}`} alt={sl.title ?? "Promoção"} className="h-full w-full object-cover" />
+                    : <div className="flex h-full items-center justify-center text-xs text-ink-400">Pausada</div>}
+                </div>
+                <div className="space-y-2 p-3 text-xs">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="truncate font-medium text-white">{sl.title ?? "Sem nome"}</span>
+                    <Badge color={sl.active ? "green" : "gray"}>{sl.active ? "Ativa" : "Pausada"}</Badge>
+                  </div>
+                  <div className="text-ink-400">{sl.unit?.name ?? "Todas as unidades"}</div>
+                  <div className="flex flex-wrap gap-2">
+                    <ActionForm action={toggleSlideAction} submitLabel={sl.active ? "Pausar" : "Ativar"} variant="secondary" inline><input type="hidden" name="id" value={sl.id} /></ActionForm>
+                    <ActionForm action={deleteSlideAction} submitLabel="Apagar" variant="danger" inline confirm="Apagar esta promoção?"><input type="hidden" name="id" value={sl.id} /></ActionForm>
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </Card>
 
       <Card title="Pedidos de cancelamento" subtitle="Feitos pelo cliente no tablet. Cancele no AppBarber e marque aqui.">
         <Table head={["Pedido em", "Unidade", "Cliente", "Horário", "Serviço", ""]} empty="Nenhum pedido pendente.">

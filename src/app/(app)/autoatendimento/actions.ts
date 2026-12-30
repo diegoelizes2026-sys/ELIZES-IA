@@ -152,3 +152,58 @@ export async function recheckPaymentAction(_: ActionState, fd: FormData) {
     return v.message;
   }, PATH);
 }
+
+// ── Promoções do totem (tela de descanso) ─────────────────────────────────────
+const SLIDE_MAX_BYTES = 3 * 1024 * 1024;
+/** Tipo real da imagem pelos primeiros bytes (não confia na extensão nem no tipo enviado pelo navegador). */
+function imageMime(b: Buffer): string | null {
+  if (b.length > 3 && b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return "image/jpeg";
+  if (b.length > 8 && b.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) return "image/png";
+  if (b.length > 12 && b.subarray(0, 4).toString("ascii") === "RIFF" && b.subarray(8, 12).toString("ascii") === "WEBP") return "image/webp";
+  return null;
+}
+
+export async function uploadSlideAction(_: ActionState, fd: FormData) {
+  return run(async () => {
+    const user = await assertUser("integrations.manage");
+    const file = fd.get("image");
+    if (!(file instanceof File) || file.size === 0) throw new Error("Escolha a imagem da promoção.");
+    if (file.size > SLIDE_MAX_BYTES) throw new Error("Imagem muito grande (máximo 3 MB). Salve em JPG ou WebP menor.");
+    const buf = Buffer.from(await file.arrayBuffer());
+    const mime = imageMime(buf);
+    if (!mime) throw new Error("Formato não aceito. Use JPG, PNG ou WebP.");
+    const unitId = str(fd, "unitId") || null;
+    if (unitId) await ownUnit(user.organizationId, unitId);
+    const title = z.string().trim().max(80).optional().parse(fd.get("title") || undefined) || null;
+    const last = await prisma.totemSlide.aggregate({ where: { organizationId: user.organizationId }, _max: { position: true } });
+    const slide = await prisma.totemSlide.create({ data: { organizationId: user.organizationId, unitId, title, mime, image: buf, position: (last._max.position ?? 0) + 1, createdById: user.id } });
+    await audit({ type: "USUARIO", userId: user.id }, "totem.promocao.criar", "TotemSlide", slide.id, { titulo: title, unidade: unitId ?? "todas" }, unitId ?? undefined);
+    return "Promoção adicionada. Ela aparece no totem quando ninguém estiver usando.";
+  }, PATH);
+}
+
+async function ownSlide(organizationId: string, id: string) {
+  const s = await prisma.totemSlide.findUnique({ where: { id }, select: { id: true, organizationId: true, active: true, title: true, unitId: true } });
+  if (!s || s.organizationId !== organizationId) throw new ForbiddenError();
+  return s;
+}
+
+export async function toggleSlideAction(_: ActionState, fd: FormData) {
+  return run(async () => {
+    const user = await assertUser("integrations.manage");
+    const s = await ownSlide(user.organizationId, str(fd, "id"));
+    await prisma.totemSlide.update({ where: { id: s.id }, data: { active: !s.active } });
+    await audit({ type: "USUARIO", userId: user.id }, s.active ? "totem.promocao.pausar" : "totem.promocao.ativar", "TotemSlide", s.id, { titulo: s.title }, s.unitId ?? undefined);
+    return s.active ? "Promoção pausada (não aparece mais no totem)." : "Promoção ativada.";
+  }, PATH);
+}
+
+export async function deleteSlideAction(_: ActionState, fd: FormData) {
+  return run(async () => {
+    const user = await assertUser("integrations.manage");
+    const s = await ownSlide(user.organizationId, str(fd, "id"));
+    await prisma.totemSlide.delete({ where: { id: s.id } });
+    await audit({ type: "USUARIO", userId: user.id }, "totem.promocao.apagar", "TotemSlide", s.id, { titulo: s.title }, s.unitId ?? undefined);
+    return "Promoção apagada.";
+  }, PATH);
+}

@@ -75,3 +75,13 @@ html:has(.totem-root), body:has(.totem-root) { overscroll-behavior: none; }
 .totem-blink { animation: totem-blink 1.6s ease-in-out infinite; }
 .totem-breathe { animation: totem-breathe 2.4s ease-in-out infinite; }
 @media (prefers-reduced-motion: reduce) { .totem-blink, .totem-breathe { animation: none; } }
+/* Tela de descanso do totem: entra suave, imagens com zoom lento e, no toque, ondas de água antes de voltar ao Bem-vindo. */
+@keyframes totem-attract-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes totem-attract-out { 0% { opacity: 1; filter: blur(0); transform: scale(1); } 100% { opacity: 0; filter: blur(6px); transform: scale(1.06); } }
+@keyframes totem-kenburns { from { transform: scale(1); } to { transform: scale(1.08); } }
+@keyframes totem-water { 0% { transform: scale(0.2); opacity: 0.9; } 100% { transform: scale(14); opacity: 0; } }
+.totem-attract-in { animation: totem-attract-in 0.8s ease-out both; }
+.totem-attract-out { animation: totem-attract-out 0.75s ease-in forwards; }
+.totem-kenburns { animation: totem-kenburns 7s ease-out both; }
+.totem-water { animation: totem-water 0.75s ease-out both; }
+@media (prefers-reduced-motion: reduce) { .totem-kenburns, .totem-water { animation: none; } }

@@ -87,6 +87,17 @@ export async function restoreAction(token: string): Promise<KioskResult<{ unitNa
   return { ok: true, data: { unitName: d.unit.name } };
 }
 
+/** Promoções ativas para a tela de descanso deste totem (as da unidade e as marcadas para todas). */
+export async function slidesAction() {
+  return kiosk(async (d) => {
+    const rows = await prisma.totemSlide.findMany({
+      where: { organizationId: d.organizationId, active: true, OR: [{ unitId: null }, { unitId: d.unitId }] },
+      orderBy: [{ position: "asc" }, { createdAt: "asc" }], select: { id: true, title: true },
+    });
+    return rows.map((r) => ({ id: r.id, title: r.title, src: `/api/totem/slides/${r.id}` }));
+  });
+}
+
 export async function catalogAction() {
   return kiosk(async (d) => {
     const [services, pros] = await Promise.all([

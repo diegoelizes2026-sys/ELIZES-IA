@@ -175,6 +175,7 @@ model Unit {
   totemDevices  TotemDevice[]
   totemPayments TotemPayment[]
   totemRequests TotemRequest[]
+  totemSlides   TotemSlide[]
   numbers       WhatsAppNumber[]
   agents        Agent[]
   quickReplies  QuickReply[]
@@ -918,4 +919,22 @@ model TotemRequest {
 
   @@index([unitId, status, createdAt])
   @@index([appointmentCode, kind])
+}
+
+/// Imagens de promoção que o totem mostra quando ninguém está usando (tela de descanso).
+/// Cadastradas e aprovadas pela gestão no painel; sem unidade = aparece em todos os totens.
+model TotemSlide {
+  id             String   @id @default(uuid()) @db.Uuid
+  organizationId String   @db.Uuid
+  unitId         String?  @db.Uuid
+  unit           Unit?    @relation(fields: [unitId], references: [id])
+  title          String?
+  mime           String
+  image          Bytes
+  active         Boolean  @default(true)
+  position       Int      @default(0)
+  createdById    String?  @db.Uuid
+  createdAt      DateTime @default(now()) @db.Timestamptz
+
+  @@index([organizationId, active])
 }
