@@ -79,7 +79,7 @@ export default async function AgentPage({ params }: { params: Promise<{ id: stri
               </Field>
             </fieldset>
             <div className="grid gap-3 sm:grid-cols-2">
-              <Field label="Mensagem de boas-vindas (primeiro contato)" hint="Opcional."><Textarea name="welcomeMessage" defaultValue={agent.welcomeMessage ?? ""} className="min-h-16" /></Field>
+              <Field label="Mensagem de boas-vindas (primeiro contato)" hint="Opcional. Escreva {saudacao} e o sistema troca por Bom dia, Boa tarde ou Boa noite conforme o horário."><Textarea name="welcomeMessage" defaultValue={agent.welcomeMessage ?? ""} className="min-h-16" /></Field>
               <Field label="Mensagem fora do horário" hint="Enviada no máximo 1 vez por dia por conversa."><Textarea name="outOfHoursMessage" defaultValue={agent.outOfHoursMessage ?? ""} className="min-h-16" /></Field>
             </div>
             <div className="grid gap-3 sm:grid-cols-2">

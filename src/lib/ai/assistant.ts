@@ -171,7 +171,16 @@ export async function replyToConversation(conversationId: string, now = new Date
 
   // Mensagem inicial do agente no primeiro contato
   const hasOutbound = await prisma.message.count({ where: { conversationId, direction: "OUT" } });
-  if (!hasOutbound && agent.welcomeMessage) await send(agent.welcomeMessage, `welcome:${conversationId}`);
+  let welcomeSent: string | null = null;
+  if (!hasOutbound && agent.welcomeMessage) {
+    welcomeSent = renderWelcome(agent.welcomeMessage, tz, now);
+    await send(welcomeSent, `welcome:${conversationId}`);
+    // Cliente só cumprimentou ("oi", "bom dia"...): a boas-vindas já responde. Evita duas mensagens seguidas.
+    if (isOnlyGreeting(lastText)) {
+      await finish("respondeu");
+      return { replied: true, handoff: false };
+    }
+  }
 
   const ctx: ToolContext = { organizationId: conv.organizationId, agentId: agent.id, conversationId, phone: conv.phone, clientId: conv.clientId, now };
   const system = buildAgentPrompt(agent, await paramsFor(conv.organizationId, conv.unitId));
@@ -182,7 +191,11 @@ export async function replyToConversation(conversationId: string, now = new Date
   const responseTools = toolsFor(agent.tools).map((t: AgentToolDefinition) => ({ type: "function" as const, name: t.name, description: t.description, parameters: t.input_schema, strict: t.strict }));
   const call = async (toolChoice?: "none") => {
     const currentConversation = await prisma.conversation.findUniqueOrThrow({ where: { id: conversationId } });
-    const instructions = [system, await contextBlock({ ...ctx, clientId: currentConversation.clientId })].join("\n\n");
+    const instructions = [
+      system,
+      await contextBlock({ ...ctx, clientId: currentConversation.clientId }),
+      welcomeSent ? `A mensagem de boas-vindas abaixo ACABOU de ser enviada ao cliente, antes desta resposta. Não cumprimente de novo nem repita as perguntas dela; responda direto ao que o cliente pediu.\n"""${welcomeSent}"""` : "",
+    ].filter(Boolean).join("\n\n");
     const r = await openai.responses.create({
       model: agent.model?.startsWith("claude-") ? DEFAULT_MODEL : (agent.model || DEFAULT_MODEL),
       instructions,
@@ -296,4 +309,28 @@ export async function testAgent(agentId: string, userText: string, now = new Dat
     await prisma.agentRun.update({ where: { id: run.id }, data: { finishedAt: new Date(), outcome: "erro", error: (e as Error).message } });
     return { ok: false, text: `Erro: ${(e as Error).message}` };
   }
+}
+
+/** Saudação pelo horário local da unidade. */
+export function greetingFor(tz: string, now: Date) {
+  const h = Number(new Intl.DateTimeFormat("en-US", { timeZone: tz, hour: "numeric", hourCycle: "h23" }).format(now));
+  return h >= 5 && h < 12 ? "Bom dia" : h >= 12 && h < 18 ? "Boa tarde" : "Boa noite";
+}
+
+/**
+ * Prepara a boas-vindas: {saudacao} vira "Bom dia/Boa tarde/Boa noite" conforme o horário.
+ * Se a gestão escreveu as três saudações juntas ("Bom dia! Boa tarde! Boa noite!"), fica só a do horário.
+ */
+export function renderWelcome(text: string, tz: string, now: Date) {
+  const g = greetingFor(tz, now);
+  return text
+    .replace(/\{\s*sauda[cç][aã]o\s*\}/gi, g)
+    .replace(/bom dia\s*[!,.\/]?\s*(?:ou\s+)?boa tarde\s*[!,.\/]?\s*(?:ou\s+)?boa noite\s*!?/i, `${g}!`);
+}
+
+/** Mensagem que é só um cumprimento, sem pedido. */
+export function isOnlyGreeting(text: string) {
+  const t = text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z\s]/g, " ").replace(/\s+/g, " ").trim();
+  if (!t || t.length > 40) return false;
+  return /^((oi+|ola|opa|eai|e ai|salve|bom dia|boa tarde|boa noite|tudo bem|tudo bom|td bem|blz|beleza|hello|hi)\s*)+$/.test(t);
 }
