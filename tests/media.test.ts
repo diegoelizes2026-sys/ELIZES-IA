@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { prisma } from "@/lib/db";
 import { processWebhookPayload } from "@/lib/conversations";
 import { executeTool, toolsFor } from "@/lib/ai/tools";
+import { replyToConversation } from "@/lib/ai/assistant";
 import { saveIntegration } from "@/lib/integrations";
 import { getOrCreateConversation } from "@/lib/whatsapp";
 import { fixture, NOW, resetDb, setupWhatsApp } from "./helpers";
@@ -86,5 +87,39 @@ describe("Foto do profissional", () => {
 
   it("agentes que já listam profissionais ganham a ferramenta da foto", () => {
     expect(toolsFor(["listar_profissionais"]).map((t) => t.name)).toContain("enviar_foto_profissional");
+  });
+});
+
+describe("IA pedindo a foto (caminho completo)", () => {
+  it("agente sem a ferramenta marcada no cadastro consegue enviar a foto e mostra 'digitando'", async () => {
+    const n = await setupWhatsApp(f.organizationId, f.unit.id);
+    await saveIntegration(f.organizationId, "OPENAI", {}, { apiKey: "sk-test" });
+    await prisma.agent.update({ where: { id: f.agent.id }, data: { active: true, tools: ["listar_profissionais", "consultar_horarios"] } });
+    await prisma.professional.update({ where: { id: f.pro.id }, data: { photoUrl: "https://s3-sa-east-1.amazonaws.com/img-appbarber/b1.png" } });
+    const conv = await openConv(n.id);
+    await prisma.conversation.update({ where: { id: conv.id }, data: { agentId: f.agent.id } });
+    await prisma.message.create({ data: { conversationId: conv.id, direction: "IN", author: "CLIENTE", body: "manda a foto do barbeiro 1", waMessageId: "wamid.IN1", status: "recebida", createdAt: NOW } });
+    await prisma.message.create({ data: { conversationId: conv.id, direction: "OUT", author: "IA", body: "Olá!", status: "enviada", createdAt: new Date(NOW.getTime() - 60000) } });
+
+    let round = 0;
+    const sent: unknown[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      const json = (o: unknown) => new Response(JSON.stringify(o), { status: 200, headers: { "content-type": "application/json" } });
+      if (url.endsWith("/responses")) {
+        round++;
+        const base = { id: "resp_" + round, object: "response", status: "completed", usage: { input_tokens: 1, output_tokens: 1, total_tokens: 2 } };
+        return round === 1
+          ? json({ ...base, output: [{ type: "function_call", id: "fc_1", call_id: "call_1", name: "enviar_foto_profissional", arguments: JSON.stringify({ unidade_id: f.unit.id, profissional: "Barbeiro 1" }), status: "completed" }] })
+          : json({ ...base, output: [{ type: "message", id: "m1", role: "assistant", status: "completed", content: [{ type: "output_text", text: "Aqui está! Quer agendar com ele? 😊", annotations: [] }] }] });
+      }
+      if (url.endsWith("/messages")) { sent.push(JSON.parse(String(init?.body))); return json({ messages: [{ id: "wamid.OUT" + sent.length }] }); }
+      return new Response("{}", { status: 404 });
+    }));
+    const r = await replyToConversation(conv.id, NOW);
+    expect(r).toMatchObject({ replied: true, handoff: false });
+    expect(sent).toContainEqual(expect.objectContaining({ status: "read", message_id: "wamid.IN1", typing_indicator: { type: "text" } }));
+    expect(sent).toContainEqual(expect.objectContaining({ type: "image", image: expect.objectContaining({ link: "https://s3-sa-east-1.amazonaws.com/img-appbarber/b1.png" }) }));
+    expect(sent).toContainEqual(expect.objectContaining({ type: "text", text: expect.objectContaining({ body: "Aqui está! Quer agendar com ele? 😊" }) }));
   });
 });

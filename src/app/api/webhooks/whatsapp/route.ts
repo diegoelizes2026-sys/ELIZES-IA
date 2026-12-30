@@ -7,8 +7,8 @@ import { logIntegration } from "@/lib/integrations";
 import { registerHandlers } from "@/lib/worker";
 import { runDueJobs } from "@/lib/jobs";
 
-// A resposta da IA roda depois de responder à Meta (after), dentro deste limite.
-export const maxDuration = 60;
+// A resposta da IA roda depois de responder à Meta (after), dentro deste limite (Fluid compute: até 300 s).
+export const maxDuration = 300;
 
 /** Handshake de verificação (hub.challenge). */
 export async function GET(req: NextRequest) {

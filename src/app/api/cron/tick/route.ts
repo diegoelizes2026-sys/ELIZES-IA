@@ -3,7 +3,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { tick } from "@/lib/worker";
 import { timingSafeEqualStr } from "@/lib/crypto";
 
-export const maxDuration = 60;
+export const maxDuration = 300;
 
 export async function POST(req: NextRequest) {
   const secret = process.env.CRON_SECRET;

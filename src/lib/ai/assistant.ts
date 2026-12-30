@@ -8,7 +8,7 @@ import { prisma } from "../db";
 import { getIntegration, logIntegration, type OpenAIConfig, type OpenAISecrets } from "../integrations";
 import { executeTool, toolsFor, type ToolContext, type AgentToolDefinition } from "./tools";
 import { unitParamsPrompt } from "./unit-params";
-import { sendWhatsApp } from "../whatsapp";
+import { sendWhatsApp, graph, tokenFor } from "../whatsapp";
 import { handoffToHuman } from "../conversations";
 import { formatDateBR, todayStr, weekdayNamePt, zonedParts, minToHHMM, hhmmToMin, DEFAULT_TZ } from "../time";
 
@@ -171,6 +171,9 @@ export async function replyToConversation(conversationId: string, now = new Date
     return { replied: false, handoff: true, reason: "IA não configurada." };
   }
 
+  // "Digitando…" no WhatsApp do cliente enquanto a IA trabalha (recurso oficial da Cloud API; some ao responder ou em 25 s).
+  void showTyping(conv.organizationId, conversationId);
+
   // Mensagem inicial do agente no primeiro contato
   const hasOutbound = await prisma.message.count({ where: { conversationId, direction: "OUT" } });
   let welcomeSent: string | null = null;
@@ -190,6 +193,7 @@ export async function replyToConversation(conversationId: string, now = new Date
   const toolLog: { tool: string; ok: boolean }[] = [];
   let inTok = 0, outTok = 0;
 
+  const allowed = new Set(toolsFor(agent.tools).map((t) => t.name));
   const responseTools = toolsFor(agent.tools).map((t: AgentToolDefinition) => ({ type: "function" as const, name: t.name, description: t.description, parameters: t.input_schema, strict: t.strict }));
   const call = async (toolChoice?: "none") => {
     const currentConversation = await prisma.conversation.findUniqueOrThrow({ where: { id: conversationId } });
@@ -236,7 +240,8 @@ export async function replyToConversation(conversationId: string, now = new Date
           const cur = await prisma.conversation.findUniqueOrThrow({ where: { id: conversationId } });
           let args: unknown = {};
           try { args = JSON.parse(fc.arguments); } catch { args = {}; }
-          const r = agent.tools.includes(fc.name) || fc.name === "transferir_para_atendente"
+          // Mesma lista oferecida à IA (inclui ferramentas liberadas junto, como a foto do profissional).
+          const r = allowed.has(fc.name)
             ? await executeTool(fc.name, args, { ...ctx, clientId: cur.clientId })
             : { ok: false, data: { erro: "Ferramenta não habilitada para este agente." } };
           toolLog.push({ tool: fc.name, ok: r.ok });
@@ -335,4 +340,20 @@ export function isOnlyGreeting(text: string) {
   const t = text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z\s]/g, " ").replace(/\s+/g, " ").trim();
   if (!t || t.length > 40) return false;
   return /^((oi+|ola|opa|eai|e ai|salve|bom dia|boa tarde|boa noite|tudo bem|tudo bom|td bem|blz|beleza|hello|hi)\s*)+$/.test(t);
+}
+
+/** Marca a última mensagem do cliente como lida e mostra "digitando…". Falha aqui nunca bloqueia a resposta. */
+async function showTyping(organizationId: string, conversationId: string) {
+  try {
+    const last = await prisma.message.findFirst({ where: { conversationId, direction: "IN", waMessageId: { not: null } }, orderBy: { createdAt: "desc" }, select: { waMessageId: true, conversation: { select: { whatsappNumberId: true } } } });
+    const numberId = last?.conversation.whatsappNumberId;
+    if (!last?.waMessageId || !numberId) return;
+    const number = await prisma.whatsAppNumber.findUnique({ where: { id: numberId } });
+    if (!number?.active) return;
+    const token = await tokenFor(number);
+    await graph(organizationId, token, `${number.phoneNumberId}/messages`, {
+      method: "POST",
+      body: JSON.stringify({ messaging_product: "whatsapp", status: "read", message_id: last.waMessageId, typing_indicator: { type: "text" } }),
+    });
+  } catch { /* indicador é só conforto visual */ }
 }
