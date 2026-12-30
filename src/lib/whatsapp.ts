@@ -133,6 +133,8 @@ export type SendParams = {
   author: "IA" | "USUARIO" | "SISTEMA";
   userId?: string | null;
   agentId?: string | null;
+  /** Envia uma imagem (link https público) com `body` como legenda. Só dentro da janela de 24h. */
+  imageUrl?: string | null;
   /** Conversa existente (resposta). Senão, usa o número da unidade. */
   conversationId?: string | null;
   /** Fora da janela de 24h é obrigatório um modelo aprovado. */
@@ -187,7 +189,7 @@ export async function sendWhatsApp(p: SendParams, now = new Date()): Promise<Sen
   try {
     msg = await prisma.message.create({
       data: {
-        conversationId: conv.id, direction: "OUT", author: p.author, userId: p.userId ?? null, agentId: p.agentId ?? null, body: p.body,
+        conversationId: conv.id, direction: "OUT", author: p.author, userId: p.userId ?? null, agentId: p.agentId ?? null, body: p.imageUrl ? `[Foto] ${p.body}` : p.body,
         templateName: inWindow ? null : p.template?.name ?? null, status: "pendente", dedupeKey,
       },
     });
@@ -205,7 +207,9 @@ export async function sendWhatsApp(p: SendParams, now = new Date()): Promise<Sen
   }
 
   const payload = inWindow
-    ? { messaging_product: "whatsapp", to: conv.phone, type: "text", text: { body: p.body, preview_url: false } }
+    ? p.imageUrl
+      ? { messaging_product: "whatsapp", to: conv.phone, type: "image", image: { link: p.imageUrl, caption: p.body } }
+      : { messaging_product: "whatsapp", to: conv.phone, type: "text", text: { body: p.body, preview_url: false } }
     : {
         messaging_product: "whatsapp", to: conv.phone, type: "template",
         template: {

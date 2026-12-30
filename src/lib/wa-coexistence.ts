@@ -11,7 +11,7 @@ import { normalizePhone } from "./phone";
 import { getOrCreateConversation, findClient } from "./whatsapp";
 import { logIntegration } from "./integrations";
 
-type MediaLike = { caption?: string; filename?: string };
+type MediaLike = { id?: string; mime_type?: string; caption?: string; filename?: string; voice?: boolean };
 export type WaContentMessage = {
   from?: string; from_user_id?: string; to?: string; to_user_id?: string; id: string; timestamp?: string; type: string;
   text?: { body: string }; image?: MediaLike; video?: MediaLike; document?: MediaLike; audio?: MediaLike; sticker?: MediaLike;

@@ -43,6 +43,11 @@ export const TOOLS: AgentToolDefinition[] = [
       profissional_id: nullableStr("id do profissional, ou null para todos os disponíveis"),
     }), strict: true,
   },
+  {
+    name: "enviar_foto_profissional",
+    description: "Envia ao cliente, pelo WhatsApp, a foto do profissional cadastrada no AppBarber. Use quando o cliente pedir para ver o barbeiro (ou todos). A foto já chega ao cliente; depois só comente em texto curto.",
+    input_schema: obj({ unidade_id: str("id da unidade"), profissional: str("nome (ou parte do nome) do profissional, ou \"todos\"") }), strict: true,
+  },
   { name: "meu_cadastro", description: "Dados do cliente desta conversa (nome, últimas visitas). Só do próprio cliente.", input_schema: obj({}), strict: true },
   { name: "salvar_nome", description: "Cadastra ou corrige o nome do cliente desta conversa.", input_schema: obj({ nome: str("nome completo informado pelo cliente"), unidade_id: nullableStr("unidade de preferência, se souber") }), strict: true },
   {
@@ -80,7 +85,7 @@ export const TOOLS: AgentToolDefinition[] = [
 export const TOOL_GROUPS: { label: string; tools: { name: string; label: string }[] }[] = [
   { label: "Agenda (AppBarber / agenda própria)", tools: [
     { name: "listar_unidades", label: "Listar unidades" }, { name: "listar_servicos", label: "Serviços e preços" },
-    { name: "listar_profissionais", label: "Profissionais" }, { name: "consultar_horarios", label: "Consultar horários livres" },
+    { name: "listar_profissionais", label: "Profissionais" }, { name: "enviar_foto_profissional", label: "Enviar foto do profissional" }, { name: "consultar_horarios", label: "Consultar horários livres" },
     { name: "criar_agendamento", label: "Criar agendamento" }, { name: "meus_agendamentos", label: "Consultar agendamentos do cliente" },
     { name: "cancelar_agendamento", label: "Cancelar agendamento" }, { name: "remarcar_agendamento", label: "Remarcar agendamento" },
   ] },
@@ -93,6 +98,8 @@ export const ALL_TOOL_NAMES = TOOL_GROUPS.flatMap((g) => g.tools.map((t) => t.na
 
 export function toolsFor(enabled: string[]) {
   const set = new Set([...enabled, "transferir_para_atendente"]);
+  // Quem já pode listar profissionais também pode mostrar a foto deles (agentes criados antes desta ferramenta).
+  if (set.has("listar_profissionais")) set.add("enviar_foto_profissional");
   return TOOLS.filter((t) => set.has(t.name));
 }
 
@@ -125,6 +132,27 @@ export async function executeTool(name: string, rawInput: unknown, ctx: ToolCont
         if (!unit || !UUID.test(s("servico_id"))) return fail("Unidade ou serviço inválido.");
         const pros = await professionalsForService(unit.id, s("servico_id"));
         return { ok: true, data: pros.map((p) => ({ id: p.id, nome: p.name })) };
+      }
+      case "enviar_foto_profissional": {
+        const unit = await enabledUnit(ctx, s("unidade_id"));
+        if (!unit) return fail("Unidade inválida ou não habilitada para atendimento automático.");
+        const norm = (t: string) => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
+        const q = norm(s("profissional"));
+        const all = await prisma.professional.findMany({ where: { unitId: unit.id, active: true }, orderBy: { name: "asc" }, select: { name: true, photoUrl: true } });
+        const picked = !q || q === "todos" || q === "todas" ? all : all.filter((p) => norm(p.name).includes(q) || q.includes(norm(p.name).split(" ")[0]));
+        if (!picked.length) return fail(`Nenhum profissional ativo com esse nome nesta unidade. Profissionais: ${all.map((p) => p.name).join(", ")}.`);
+        const withPhoto = picked.filter((p) => p.photoUrl).slice(0, 6);
+        const semFoto = picked.filter((p) => !p.photoUrl).map((p) => p.name);
+        const enviados: string[] = [];
+        for (const p of withPhoto) {
+          const r = await sendWhatsApp({ organizationId: ctx.organizationId, conversationId: ctx.conversationId, phone: ctx.phone, body: `💈 ${p.name}`, imageUrl: p.photoUrl, kind: "REPLY", author: "IA", agentId: ctx.agentId ?? null }, now);
+          if (r.status === "enviada") enviados.push(p.name);
+        }
+        return {
+          ok: enviados.length > 0,
+          data: { fotos_enviadas: enviados, sem_foto_no_appbarber: semFoto, falharam: withPhoto.map((p) => p.name).filter((n) => !enviados.includes(n)),
+            instrucao: enviados.length ? "As fotos já foram entregues. Responda curto, sem descrever a aparência da pessoa." : "Não foi possível enviar foto; diga isso com gentileza, sem inventar." },
+        };
       }
       case "consultar_horarios": {
         const unit = await enabledUnit(ctx, s("unidade_id"));

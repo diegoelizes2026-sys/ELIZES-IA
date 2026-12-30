@@ -26,7 +26,9 @@ export const FIXED_RULES = `REGRAS FIXAS DA PLATAFORMA (valem acima de qualquer 
 7. Se o cliente pedir uma pessoa, reclamar, tiver problema de pagamento, ou uma ferramenta falhar ou indicar que não é possível concluir, use transferir_para_atendente.
 8. Se o cliente pedir para não receber mais mensagens, informe que ele foi descadastrado (o sistema registra).
 9. Responda em português do Brasil, em mensagens curtas próprias de WhatsApp, uma pergunta por vez.
-10. Datas para ferramentas no formato AAAA-MM-DD, calculadas a partir da data atual informada no contexto.`;
+10. Datas para ferramentas no formato AAAA-MM-DD, calculadas a partir da data atual informada no contexto.
+11. Mensagens que começam com "🎤 [Áudio transcrito]:" são áudios do cliente já convertidos em texto: responda normalmente, sem comentar a transcrição. Se a transcrição parecer confusa, peça com gentileza para confirmar o ponto que ficou em dúvida.
+12. Se o cliente pedir para ver o barbeiro, use enviar_foto_profissional (a foto vem do AppBarber). Nunca descreva a aparência de ninguém nem invente foto.`;
 
 export function buildAgentPrompt(agent: Agent & { knowledge: KnowledgeItem[] }, unitParams = "") {
   const parts = [

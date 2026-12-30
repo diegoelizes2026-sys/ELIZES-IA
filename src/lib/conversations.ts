@@ -3,6 +3,7 @@ import { prisma } from "./db";
 import { audit } from "./audit";
 import { normalizePhone } from "./phone";
 import { enqueueJob } from "./jobs";
+import { transcribeWhatsAppAudio } from "./wa-media";
 import { isOptOutMessage, sendWhatsApp, getOrCreateConversation, findClient, applyMessageStatus } from "./whatsapp";
 import { formatTimeBR, formatDateBR } from "./time";
 import { logIntegration } from "./integrations";
@@ -91,11 +92,13 @@ export async function processWebhookPayload(payload: WaPayload, now = new Date()
           stats.skipped++; continue;
         }
         const unsupported = m.type === "unsupported" || m.errors?.some((e) => e.code === 131051 || e.code === 131060);
+        // Áudio: baixa da Meta e transcreve, para a IA entender como se fosse texto.
+        const heard = m.type === "audio" && m.audio?.id ? await transcribeWhatsAppAudio(number, m.audio.id, m.audio.mime_type) : null;
         await handleInboundMessage({
           number,
           phone,
           waMessageId: m.id,
-          body: m.text?.body ?? m.button?.text ?? m.interactive?.button_reply?.title ?? m.interactive?.list_reply?.title
+          body: (heard ? `🎤 [Áudio transcrito]: ${heard}` : null) ?? m.text?.body ?? m.button?.text ?? m.interactive?.button_reply?.title ?? m.interactive?.list_reply?.title
             ?? (unsupported ? "[Tipo de mensagem não suportado pela API do WhatsApp]" : `${describeMessage(m)} — peça para o cliente escrever em texto`),
           profileName: v.contacts?.find((c) => c.wa_id === m.from)?.profile?.name,
           at: m.timestamp ? new Date(Number(m.timestamp) * 1000) : now,
