@@ -5,7 +5,7 @@ import { prisma } from "@/lib/db";
 import { assertUser, assertUnit } from "@/lib/auth";
 import { run, str, optStr, type ActionState } from "@/lib/action";
 import { audit } from "@/lib/audit";
-import { prepareCampaign, approveCampaign, startCampaign, cancelCampaign } from "@/lib/campaigns";
+import { prepareCampaign, approveCampaign, startCampaign, cancelCampaign, sendCampaignTest } from "@/lib/campaigns";
 import { ForbiddenError } from "@/lib/permissions";
 import { zonedToUtc, isValidDateStr, DEFAULT_TZ } from "@/lib/time";
 
@@ -104,5 +104,13 @@ export async function cancelAction(_: ActionState, fd: FormData) {
     const { user, c } = await own(str(fd, "id"));
     await cancelCampaign(c.id, { type: "USUARIO", userId: user.id });
     return "Campanha cancelada. Envios pendentes não serão feitos.";
+  }, "/campanhas");
+}
+
+export async function testSendAction(_: ActionState, fd: FormData) {
+  return run(async () => {
+    const { user, c } = await own(str(fd, "id"), "campaigns.approve");
+    const r = await sendCampaignTest(c.id, str(fd, "phone"), { type: "USUARIO", userId: user.id });
+    return `Teste aceito pela Meta${r.waMessageId ? "" : " (sem ID de mensagem)"}. Confira o WhatsApp do número informado. Só este número recebeu.`;
   }, "/campanhas");
 }

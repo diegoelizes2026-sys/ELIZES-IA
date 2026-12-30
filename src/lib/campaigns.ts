@@ -1,7 +1,8 @@
 import { prisma } from "./db";
 import { findInactiveClients } from "./crm";
 import { audit, type Actor } from "./audit";
-import { renderTemplate, sendWhatsApp } from "./whatsapp";
+import { renderTemplate, sendWhatsApp, numberForUnit, tokenFor, graph } from "./whatsapp";
+import { normalizePhone } from "./phone";
 import { formatDateBR } from "./time";
 import { enqueueJob } from "./jobs";
 
@@ -158,4 +159,34 @@ export async function campaignResults(campaignId: string) {
     pending: by.PENDENTE ?? 0,
     recoveredCents: groups.reduce((a, g) => a + (g._sum.recoveredCents ?? 0), 0),
   };
+}
+
+/**
+ * Envio de TESTE da campanha para um único número (o da gestão), com o modelo aprovado na Meta — exatamente
+ * como o cliente receberia. Não muda o status da campanha, não entra na lista nem nas métricas.
+ * O resultado é o retorno real da Meta (erro de modelo inexistente/não aprovado aparece aqui).
+ */
+export async function sendCampaignTest(campaignId: string, rawPhone: string, actor: Actor) {
+  const c = await prisma.campaign.findUniqueOrThrow({ where: { id: campaignId } });
+  if (!c.waTemplateName) throw new CampaignError("Informe o nome do modelo aprovado na Meta antes de testar.");
+  const phone = normalizePhone(rawPhone);
+  if (!phone) throw new CampaignError("Telefone inválido. Use DDD + número, ex.: 85 99999-9999.");
+  const number = await numberForUnit(c.organizationId, c.unitId);
+  if (!number) throw new CampaignError("Nenhum número de WhatsApp conectado para esta unidade.");
+  const token = await tokenFor(number);
+  try {
+    const r = await graph(c.organizationId, token, `${number.phoneNumberId}/messages`, {
+      method: "POST",
+      body: JSON.stringify({
+        messaging_product: "whatsapp", to: phone, type: "template",
+        template: { name: c.waTemplateName, language: { code: c.waTemplateLang || "pt_BR" }, components: [{ type: "body", parameters: [{ type: "text", text: "Teste" }] }] },
+      }),
+    });
+    const waId = ((r.messages as { id: string }[] | undefined) ?? [])[0]?.id ?? null;
+    await audit(actor, "campanha.teste", "Campaign", c.id, { para: phone.slice(0, 6) + "****", modelo: c.waTemplateName, ok: true }, c.unitId ?? undefined);
+    return { waMessageId: waId, from: number.displayNumber ?? number.label };
+  } catch (e) {
+    await audit(actor, "campanha.teste", "Campaign", c.id, { para: phone.slice(0, 6) + "****", modelo: c.waTemplateName, ok: false, erro: (e as Error).message }, c.unitId ?? undefined);
+    throw new CampaignError(`A Meta recusou o teste: ${(e as Error).message}`);
+  }
 }

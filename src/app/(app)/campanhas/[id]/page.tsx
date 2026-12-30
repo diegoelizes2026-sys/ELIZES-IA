@@ -7,12 +7,12 @@ import { visibleUnits, shortUnit } from "@/lib/scope";
 import { campaignResults, offerText } from "@/lib/campaigns";
 import { formatDateTimeBR } from "@/lib/time";
 import { formatPhone } from "@/lib/phone";
-import { PageHeader, Card, Badge, Stat, Table, Td, Alert, brl, pct, statusText } from "@/components/ui";
+import { PageHeader, Card, Badge, Stat, Table, Td, Alert, Input, brl, pct, statusText } from "@/components/ui";
 import { ActionForm } from "@/components/action-form";
 import { AutoRefresh } from "@/components/auto-refresh";
 import { CampaignFields } from "../campaign-form";
 import { STATUS } from "../status";
-import { updateCampaignAction, prepareAction, backToDraftAction, approveAction, startAction, cancelAction } from "../actions";
+import { updateCampaignAction, prepareAction, backToDraftAction, approveAction, startAction, cancelAction, testSendAction } from "../actions";
 
 export default async function CampaignPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -54,6 +54,15 @@ export default async function CampaignPage({ params }: { params: Promise<{ id: s
           {!["CONCLUIDA", "CANCELADA"].includes(c.status) && <ActionForm action={cancelAction} submitLabel="Cancelar campanha" variant="danger" inline confirm="Cancelar a campanha?">{hidden}</ActionForm>}
         </div>
       </Card>
+
+      {canApprove && c.waTemplateName && !["CONCLUIDA", "CANCELADA"].includes(c.status) && (
+        <Card title="Testar antes de enviar" subtitle="Manda a mensagem só para o número abaixo (o seu), com o modelo aprovado na Meta, como o cliente receberia. Não envia para a lista nem conta nos resultados.">
+          <ActionForm action={testSendAction} submitLabel="Enviar teste para este número" inline>
+            {hidden}
+            <Input name="phone" placeholder="(85) 99999-9999" required className="w-56" />
+          </ActionForm>
+        </Card>
+      )}
 
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4 xl:grid-cols-8">
         <Stat label="Identificados" value={r.identified} />
