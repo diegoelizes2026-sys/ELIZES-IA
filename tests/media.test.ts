@@ -123,3 +123,36 @@ describe("IA pedindo a foto (caminho completo)", () => {
     expect(sent).toContainEqual(expect.objectContaining({ type: "text", text: expect.objectContaining({ body: "Aqui está! Quer agendar com ele? 😊" }) }));
   });
 });
+
+describe("Aviso 'ouvindo seu áudio'", () => {
+  it("avisa na hora, e a IA ainda responde ao conteúdo do áudio", async () => {
+    const n = await setupWhatsApp(f.organizationId, f.unit.id);
+    await saveIntegration(f.organizationId, "OPENAI", {}, { apiKey: "sk-test" });
+    await prisma.agent.update({ where: { id: f.agent.id }, data: { active: true, welcomeMessage: null } });
+    await prisma.whatsAppNumber.update({ where: { id: n.id }, data: { defaultAgentId: f.agent.id } });
+    const sent: Record<string, unknown>[] = [];
+    let aiInput = "";
+    vi.stubGlobal("fetch", vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      const json = (o: unknown) => new Response(JSON.stringify(o), { status: 200, headers: { "content-type": "application/json" } });
+      if (url.includes("/audio/transcriptions")) return json({ text: "qual o horário de vocês?" });
+      if (url.endsWith("/v21.0/777000111")) return json({ url: "https://lookaside.fbsbx.com/x?mid=1", mime_type: "audio/ogg", file_size: 10 });
+      if (url.startsWith("https://lookaside.fbsbx.com/")) return new Response(new Uint8Array([1, 2, 3]), { status: 200 });
+      if (url.endsWith("/responses")) {
+        aiInput = String(init?.body);
+        return json({ id: "r", object: "response", status: "completed", usage: { input_tokens: 1, output_tokens: 1, total_tokens: 2 }, output: [{ type: "message", id: "m", role: "assistant", status: "completed", content: [{ type: "output_text", text: "Abrimos das 10h às 21h! 😊", annotations: [] }] }] });
+      }
+      if (url.endsWith("/messages")) { sent.push(JSON.parse(String(init?.body))); return json({ messages: [{ id: "wamid.O" + sent.length }] }); }
+      return new Response("{}", { status: 404 });
+    }));
+    await processWebhookPayload(audioMsg(n.phoneNumberId), NOW);
+    expect(sent).toContainEqual(expect.objectContaining({ type: "text", text: expect.objectContaining({ body: "🎧 Ouvindo seu áudio, só um instante…" }) }));
+    expect(sent).toContainEqual(expect.objectContaining({ status: "read", message_id: "wamid.AUDIO1", typing_indicator: { type: "text" } }));
+    const conv = await prisma.conversation.findFirstOrThrow({ where: { phone: "5585988880000" } });
+    const r = await replyToConversation(conv.id, NOW);
+    expect(r.replied).toBe(true);
+    expect(aiInput).toContain("qual o horário de vocês?");
+    expect(aiInput).not.toContain("Ouvindo seu áudio");
+    expect(sent).toContainEqual(expect.objectContaining({ type: "text", text: expect.objectContaining({ body: "Abrimos das 10h às 21h! 😊" }) }));
+  });
+});

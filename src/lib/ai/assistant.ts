@@ -9,6 +9,7 @@ import { getIntegration, logIntegration, type OpenAIConfig, type OpenAISecrets }
 import { executeTool, toolsFor, type ToolContext, type AgentToolDefinition } from "./tools";
 import { unitParamsPrompt } from "./unit-params";
 import { sendWhatsApp, graph, tokenFor } from "../whatsapp";
+import { LISTENING_KEY } from "../wa-media";
 import { handoffToHuman } from "../conversations";
 import { formatDateBR, todayStr, weekdayNamePt, zonedParts, minToHHMM, hhmmToMin, DEFAULT_TZ } from "../time";
 
@@ -107,7 +108,8 @@ async function paramsFor(organizationId: string, currentUnitId?: string | null) 
 
 type ChatHistoryMessage = { role: "user" | "assistant"; content: string };
 async function buildHistory(conversationId: string): Promise<ChatHistoryMessage[]> {
-  const msgs = await prisma.message.findMany({ where: { conversationId, status: { not: "falhou" } }, orderBy: { createdAt: "desc" }, take: HISTORY_LIMIT });
+  // O aviso automático "ouvindo seu áudio" não entra no histórico (senão a IA acharia que já respondeu).
+  const msgs = await prisma.message.findMany({ where: { conversationId, status: { not: "falhou" }, OR: [{ dedupeKey: null }, { NOT: { dedupeKey: { startsWith: LISTENING_KEY } } }] }, orderBy: { createdAt: "desc" }, take: HISTORY_LIMIT });
   msgs.reverse();
   const out: ChatHistoryMessage[] = [];
   for (const m of msgs) {
@@ -175,7 +177,7 @@ export async function replyToConversation(conversationId: string, now = new Date
   void showTyping(conv.organizationId, conversationId);
 
   // Mensagem inicial do agente no primeiro contato
-  const hasOutbound = await prisma.message.count({ where: { conversationId, direction: "OUT" } });
+  const hasOutbound = await prisma.message.count({ where: { conversationId, direction: "OUT", OR: [{ dedupeKey: null }, { NOT: { dedupeKey: { startsWith: LISTENING_KEY } } }] } });
   let welcomeSent: string | null = null;
   if (!hasOutbound && agent.welcomeMessage) {
     welcomeSent = renderWelcome(agent.welcomeMessage, tz, now);

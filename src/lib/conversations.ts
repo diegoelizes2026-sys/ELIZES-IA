@@ -3,7 +3,7 @@ import { prisma } from "./db";
 import { audit } from "./audit";
 import { normalizePhone } from "./phone";
 import { enqueueJob } from "./jobs";
-import { transcribeWhatsAppAudio } from "./wa-media";
+import { ackAudio, transcribeWhatsAppAudio } from "./wa-media";
 import { isOptOutMessage, sendWhatsApp, getOrCreateConversation, findClient, applyMessageStatus } from "./whatsapp";
 import { formatTimeBR, formatDateBR } from "./time";
 import { logIntegration } from "./integrations";
@@ -93,6 +93,7 @@ export async function processWebhookPayload(payload: WaPayload, now = new Date()
         }
         const unsupported = m.type === "unsupported" || m.errors?.some((e) => e.code === 131051 || e.code === 131060);
         // Áudio: baixa da Meta e transcreve, para a IA entender como se fosse texto.
+        if (m.type === "audio" && m.audio?.id) await ackAudio(number, phone, m.id, m.timestamp ? new Date(Number(m.timestamp) * 1000) : now, now);
         const heard = m.type === "audio" && m.audio?.id ? await transcribeWhatsAppAudio(number, m.audio.id, m.audio.mime_type) : null;
         await handleInboundMessage({
           number,
