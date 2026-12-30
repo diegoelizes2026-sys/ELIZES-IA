@@ -237,10 +237,33 @@ export function Kiosk({ paired, unitName, hours }: { paired: boolean; unitName: 
     const t = setInterval(() => setSlideIdx((i) => (i + 1) % n), SLIDE_MS);
     return () => clearInterval(t);
   }, [attract, slides.length, splash]);
+  // Transição líquida: a tela de promoções "vira água" — ondula (filtro de distorção) e abre a partir do dedo,
+  // com a borda ondulada, revelando o Bem-vindo por baixo.
+  const liqInner = useRef<HTMLDivElement>(null);
+  const liqTurb = useRef<SVGFETurbulenceElement>(null);
+  const liqDisp = useRef<SVGFEDisplacementMapElement>(null);
   const wake = (e: React.PointerEvent) => {
     if (splash) return;
-    setSplash({ x: e.clientX, y: e.clientY });
-    setTimeout(() => { setAttract(false); setSplash(null); setScreen({ s: "home" }); }, 750);
+    const x = e.clientX, y = e.clientY;
+    setSplash({ x, y });
+    const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const D = reduce ? 200 : 1100;
+    const maxR = Math.hypot(Math.max(x, window.innerWidth - x), Math.max(y, window.innerHeight - y)) + 160;
+    const t0 = performance.now();
+    const frame = (now: number) => {
+      const p = Math.min(1, (now - t0) / D);
+      const ease = p < 0.5 ? 2 * p * p : 1 - (-2 * p + 2) ** 2 / 2;
+      const r = maxR * ease;
+      const freq = 0.006 + 0.014 * p;
+      liqTurb.current?.setAttribute("baseFrequency", `${freq.toFixed(4)} ${(freq * 1.7).toFixed(4)}`);
+      liqDisp.current?.setAttribute("scale", String(Math.round(10 + 75 * Math.sin(Math.PI * Math.min(1, p * 1.2)))));
+      const m = `radial-gradient(circle at ${x}px ${y}px, transparent ${r}px, #000 ${r + 90}px)`;
+      const el = liqInner.current;
+      if (el) { el.style.setProperty("-webkit-mask-image", m); el.style.setProperty("mask-image", m); }
+      if (p < 1) requestAnimationFrame(frame);
+      else { setAttract(false); setSplash(null); setScreen({ s: "home" }); }
+    };
+    requestAnimationFrame(frame);
   };
 
   // Tela sempre acesa enquanto o totem está aberto. O iPad às vezes recusa ou solta o pedido (principalmente no
@@ -734,7 +757,14 @@ export function Kiosk({ paired, unitName, hours }: { paired: boolean; unitName: 
       <video ref={keepVideo} src="/totem/keepawake.mp4" muted playsInline loop preload="auto" aria-hidden className="pointer-events-none fixed left-0 top-0 h-px w-px opacity-[0.01]" />
 
       {attract && (
-        <div onPointerDown={wake} className={`fixed inset-0 z-40 overflow-hidden bg-[#0b0b0d] ${splash ? "totem-attract-out" : "totem-attract-in"}`}>
+        <div onPointerDown={wake} className="totem-attract-in fixed inset-0 z-40 overflow-hidden" style={splash ? { filter: "url(#totem-liquid)" } : undefined}>
+          <svg aria-hidden className="absolute h-0 w-0">
+            <filter id="totem-liquid" x="-10%" y="-10%" width="120%" height="120%" colorInterpolationFilters="sRGB">
+              <feTurbulence ref={liqTurb} type="fractalNoise" baseFrequency="0.006 0.01" numOctaves={2} seed={7} result="noise" />
+              <feDisplacementMap ref={liqDisp} in="SourceGraphic" in2="noise" scale={0} xChannelSelector="R" yChannelSelector="G" />
+            </filter>
+          </svg>
+          <div ref={liqInner} className="absolute inset-0 bg-[#0b0b0d]">
           {slides.length > 0 ? slides.map((sl, i) => (
             // eslint-disable-next-line @next/next/no-img-element
             <img key={sl.id} src={sl.src} alt={sl.title ?? "Promoção"} className={`absolute inset-0 h-full w-full object-contain transition-opacity duration-1000 ${i === slideIdx % slides.length ? "totem-kenburns opacity-100" : "opacity-0"}`} />
@@ -768,11 +798,7 @@ export function Kiosk({ paired, unitName, hours }: { paired: boolean; unitName: 
               {slides.map((sl, i) => <span key={sl.id} className={`h-2.5 rounded-full transition-all ${i === slideIdx % slides.length ? "w-8 bg-orange-500" : "w-2.5 bg-[#ffffff66]"}`} />)}
             </div>
           )}
-          {splash && (
-            <div aria-hidden className="pointer-events-none absolute" style={{ left: splash.x, top: splash.y }}>
-              {[0, 120, 240].map((d) => <span key={d} className="totem-water absolute -left-10 -top-10 h-20 w-20 rounded-full border-4 border-[#ffffffcc] bg-[#f9731633]" style={{ animationDelay: `${d}ms` }} />)}
-            </div>
-          )}
+          </div>
         </div>
       )}
 
