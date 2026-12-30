@@ -1,6 +1,6 @@
 "use client";
 import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
-import { Scissors, CreditCard, Pointer, MapPin, Clock, ArrowLeft, Smartphone, Trash2, Delete, ChevronRight, ChevronDown, Lock, LogOut, User, CheckCircle2, ReceiptText, CalendarDays, Smartphone as Pos, XCircle, AlertTriangle, type LucideIcon } from "lucide-react";
+import { Scissors, CreditCard, Pointer, MapPin, Clock, ArrowLeft, Smartphone, Trash2, Delete, ChevronRight, Lock, LogOut, User, CheckCircle2, ReceiptText, CalendarDays, CalendarCheck, Smartphone as Pos, XCircle, AlertTriangle, type LucideIcon } from "lucide-react";
 import {
   pairAction, restoreAction, lookupAction, checkInAction, cancelRequestAction, startPaymentAction, paymentStatusAction, cancelPaymentAction,
   catalogAction, slotsAction, bookAction, type KioskResult,
@@ -333,7 +333,7 @@ export function Kiosk({ paired, unitName, hours }: { paired: boolean; unitName: 
 
   return (
     <div onContextMenu={(e) => e.preventDefault()}
-      className="totem-root relative flex min-h-dvh flex-col overflow-hidden bg-[#0b0b0d] bg-[url(/totem/bg.webp)] bg-cover bg-top bg-no-repeat pb-[env(safe-area-inset-bottom)] text-[#ffffff] select-none">
+      className="totem-root relative flex min-h-dvh flex-col overflow-hidden bg-[#0b0b0d] bg-[url(/totem/bg-home.webp)] bg-cover bg-center bg-no-repeat pb-[env(safe-area-inset-bottom)] text-[#ffffff] select-none">
       {/* Fundo mais escuro nas telas internas: textos e horários ficam legíveis por cima da foto. */}
       {screen.s !== "home" && <div aria-hidden className="pointer-events-none absolute inset-0 bg-gradient-to-b from-[#00000059] via-[#000000a6] to-[#000000d9]" />}
       {screen.s !== "home" && screen.s !== "pair" && screen.s !== "phone" && (
@@ -348,26 +348,19 @@ export function Kiosk({ paired, unitName, hours }: { paired: boolean; unitName: 
           : <Pair onDone={(u, token) => { try { localStorage.setItem(DEVICE_KEY, token); } catch { /* ignora */ } setUnit(u); setError(null); setScreen({ s: "home" }); }} setError={setError} />}</div>}
 
         {screen.s === "home" && (
-          <div className="my-auto flex flex-col items-center gap-7 pb-2 text-center landscape:flex-row landscape:justify-center landscape:gap-14">
-            <div className="flex flex-col items-center gap-7 landscape:gap-5">
+          <div className="my-auto flex flex-col items-center gap-8 pb-4 text-center landscape:flex-row landscape:justify-center landscape:gap-14">
+            <div className="flex flex-col items-center gap-6 landscape:gap-5">
               {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src="/logo.png" alt="Seu Elizes Barbershop Prime" className="h-44 w-auto drop-shadow-[0_0_30px_rgba(249,115,22,0.35)] landscape:h-40" />
-              <h1 className="text-6xl font-black italic leading-[1.05] tracking-tight drop-shadow-[0_4px_16px_rgba(0,0,0,0.6)]">
-                Seja muito<br /><span className="bg-gradient-to-r from-orange-400 to-amber-400 bg-clip-text pr-2 text-transparent">bem-vindo</span>
-              </h1>
-              <div className="flex items-center gap-2 text-xl text-[#ffffffcc]">Toque para começar <ChevronDown className="totem-nudge h-8 w-8 text-orange-400 landscape:-rotate-90" /></div>
-            </div>
-            <div className="grid w-full max-w-xl gap-5 landscape:max-w-lg">
-              <HomeButton img="/totem/agenda.webp" a="Já tenho" b="agendamento" onClick={() => choose("appts")} />
-              <div className="relative grid">
-                <HomeButton img="/totem/tesoura.webp" a="Agendar" b="horário" primary disabled={pending} onClick={() => choose("book")} />
-                {/* Mãozinha tocando no botão principal: mostra onde começar. */}
-                <span aria-hidden className="pointer-events-none absolute right-14 top-[45%]">
-                  <span className="totem-ripple absolute left-[7px] -top-[13px] h-10 w-10 rounded-full border-4 border-[#ffffff]" />
-                  <Pointer className="totem-tap relative h-16 w-16 fill-[#ffffff] text-[#1a1a1a] drop-shadow-[0_6px_10px_rgba(0,0,0,0.6)]" strokeWidth={1.6} />
-                </span>
+              <img src="/logo.png" alt="Seu Elizes Barbershop Prime" className="h-48 w-auto drop-shadow-[0_6px_24px_rgba(0,0,0,0.7)] landscape:h-40" />
+              <div className="flex flex-col items-center gap-3">
+                <h1 className="text-7xl font-black uppercase tracking-tight drop-shadow-[0_4px_16px_rgba(0,0,0,0.8)]">Bem-vindo</h1>
+                <span className="h-2 w-40 rounded-full bg-orange-500" />
               </div>
-              <HomeButton img="/totem/comanda.webp" a="Pagar" b="comanda" onClick={() => choose("pay")} />
+            </div>
+            <div className="grid w-full max-w-2xl gap-5 landscape:max-w-xl">
+              <HomeButton icon={CalendarDays} a="Agendar" b="horário" primary disabled={pending} onClick={() => choose("book")} />
+              <HomeButton icon={CalendarCheck} a="Já tenho" b="agendamento" onClick={() => choose("appts")} />
+              <HomeButton icon={CreditCard} a="Pagar" b="comanda" onClick={() => choose("pay")} />
             </div>
           </div>
         )}
@@ -716,41 +709,41 @@ export function Kiosk({ paired, unitName, hours }: { paired: boolean; unitName: 
   );
 }
 
-function HomeButton({ img, a, b, primary, onClick, disabled }: { img: string; a: string; b: string; primary?: boolean; onClick: () => void; disabled?: boolean }) {
+function HomeButton({ icon: Icon, a, b, primary, onClick, disabled }: { icon: LucideIcon; a: string; b: string; primary?: boolean; onClick: () => void; disabled?: boolean }) {
   return (
     <button type="button" onClick={onClick} disabled={disabled}
-      className={`flex items-center gap-5 rounded-[28px] px-6 py-5 text-left text-[#ffffff] transition active:scale-[0.98] disabled:opacity-60 ${primary
-        ? "bg-gradient-to-b from-orange-400 to-orange-600 shadow-[0_0_44px_rgba(249,115,22,0.55)] ring-1 ring-orange-300/70"
-        : "bg-gradient-to-b from-[#27272c] to-[#111114] shadow-[0_0_26px_rgba(249,115,22,0.18)] ring-1 ring-orange-500/50"}`}>
-      <span className={`flex h-24 w-24 shrink-0 items-center justify-center rounded-2xl ${primary ? "bg-[#00000040]" : "bg-[#00000059] ring-1 ring-orange-500/40"}`}>
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src={img} alt="" className={`h-[4.5rem] w-[4.5rem] object-contain ${primary ? "brightness-0 invert" : ""}`} />
-      </span>
-      <span className="h-16 w-px bg-[#ffffff4d]" />
-      <span className="text-[2rem] font-extrabold leading-[1.1]">{a}<br />{b}</span>
+      className={`relative flex items-center gap-7 overflow-hidden rounded-[22px] px-8 text-left text-[#ffffff] transition active:scale-[0.98] disabled:opacity-60 ${primary
+        ? "totem-breathe bg-orange-500 py-9 shadow-[0_10px_40px_rgba(249,115,22,0.45)]"
+        : "bg-[#1c1c20eb] py-7 ring-1 ring-[#ffffff26] shadow-[0_8px_30px_rgba(0,0,0,0.5)]"}`}>
+      <Icon className={`${primary ? "h-24 w-24" : "h-20 w-20"} shrink-0`} strokeWidth={1.6} />
+      <span className="h-20 w-[3px] shrink-0 rounded bg-[#ffffffcc]" />
+      <span className={`${primary ? "text-[3.2rem]" : "text-[2.6rem]"} font-black uppercase leading-[1.02] tracking-tight`}>{a}<br />{b}</span>
     </button>
   );
 }
 
-/** Onda laranja com unidade e horário de funcionamento (do cadastro da unidade). */
+/** Barra de status do totem: unidade, hora atual e o convite animado "Toque para começar". */
 function Footer({ unit, hours }: { unit: string | null; hours: string | null }) {
   const [now, setNow] = useState("");
   useEffect(() => {
     const tick = () => setNow(new Date().toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }));
-    tick(); const t = setInterval(tick, 30_000); return () => clearInterval(t);
+    tick(); const t = setInterval(tick, 15_000); return () => clearInterval(t);
   }, []);
   const short = unit?.split(/[–-]/).pop()?.trim() ?? "";
   return (
-    <footer className="relative z-10 mt-4">
-      <svg viewBox="0 0 1200 90" preserveAspectRatio="none" className="block h-14 w-full" aria-hidden>
-        <defs><linearGradient id="wv" x1="0" x2="1"><stop offset="0" stopColor="#ea580c" /><stop offset="1" stopColor="#f59e0b" /></linearGradient></defs>
-        <path d="M0,60 C250,0 450,110 700,45 C900,0 1050,40 1200,20 L1200,90 L0,90 Z" fill="url(#wv)" opacity="0.45" />
-        <path d="M0,75 C300,25 500,110 760,60 C950,25 1080,55 1200,40 L1200,90 L0,90 Z" fill="url(#wv)" />
-      </svg>
-      <div className="flex items-center justify-center gap-5 bg-gradient-to-r from-orange-600 to-amber-500 px-6 pb-5 pt-1 text-lg font-semibold">
-        <span className="flex items-center gap-2"><MapPin className="h-5 w-5" /> Seu Elizes{short ? ` · ${short}` : ""}</span>
-        <span className="h-6 w-px bg-[#ffffff80]" />
-        <span className="flex items-center gap-2"><Clock className="h-5 w-5" /> {hours ?? now}</span>
+    <footer className="relative z-10 mt-4 border-t-4 border-orange-500 bg-[#0b0b0df2]">
+      <div className="mx-auto flex max-w-5xl items-center justify-center gap-4 whitespace-nowrap px-4 py-5 text-lg min-[800px]:gap-6 min-[800px]:text-xl">
+        <span className="flex items-center gap-3"><MapPin className="h-8 w-8 shrink-0 fill-orange-500 text-[#0b0b0d]" /><span><b>Unidade:</b> {short || "Seu Elizes"}</span></span>
+        <span className="h-10 w-px bg-[#ffffff4d]" />
+        <span className="flex items-center gap-3" title={hours ? `Aberto hoje: ${hours}` : undefined}><Clock className="h-8 w-8 shrink-0 text-orange-500" /><span className="text-2xl font-semibold tabular-nums">{now}</span></span>
+        <span className="h-10 w-px bg-[#ffffff4d]" />
+        <span className="flex items-center gap-3">
+          <span className="relative flex h-10 w-10 items-center justify-center">
+            <span aria-hidden className="totem-ripple absolute left-[6px] top-[-4px] h-7 w-7 rounded-full border-[3px] border-orange-400" />
+            <Pointer className="totem-tap relative h-9 w-9 text-orange-500" strokeWidth={2} />
+          </span>
+          <span className="totem-blink font-semibold">Toque para começar</span>
+        </span>
       </div>
     </footer>
   );
