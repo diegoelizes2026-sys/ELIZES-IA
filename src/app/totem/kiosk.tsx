@@ -205,15 +205,27 @@ export function Kiosk({ paired, unitName, hours }: { paired: boolean; unitName: 
     return () => { window.removeEventListener("pointerdown", arm); clear(); };
   }, [screen, reset]);
 
-  // Tela sempre acesa enquanto o totem está aberto (o sistema libera ao sair do app ou ao bloquear).
+  // Tela sempre acesa enquanto o totem está aberto. O iPad às vezes recusa ou solta o pedido (principalmente no
+  // app instalado pela Tela de Início): então pedimos de novo a cada toque e, se não houver como, tocamos um vídeo
+  // preto, mudo e invisível em loop — vídeo tocando impede o aparelho de apagar a tela.
+  const keepVideo = useRef<HTMLVideoElement | null>(null);
   useEffect(() => {
-    type Lock = { release: () => Promise<void> };
+    type Lock = { released?: boolean; release: () => Promise<void>; addEventListener?: (t: "release", f: () => void) => void };
     const nav = navigator as Navigator & { wakeLock?: { request: (t: "screen") => Promise<Lock> } };
     let lock: Lock | null = null;
-    const ask = () => { if (document.visibilityState === "visible" && nav.wakeLock) nav.wakeLock.request("screen").then((l) => { lock = l; }).catch(() => { /* aparelho não permite */ }); };
+    const video = () => { const v = keepVideo.current; if (v && v.paused) void v.play().catch(() => { /* precisa de um toque */ }); };
+    const ask = () => {
+      if (document.visibilityState !== "visible") return;
+      if (lock && !lock.released) return;
+      if (!nav.wakeLock) { video(); return; }
+      nav.wakeLock.request("screen").then((l) => { lock = l; l.addEventListener?.("release", () => { lock = null; }); }).catch(() => video());
+    };
+    // No app da Tela de Início o iPad pode aceitar o pedido e mesmo assim apagar: o vídeo fica sempre como reforço.
+    const onTouch = () => { ask(); video(); };
     ask();
     document.addEventListener("visibilitychange", ask);
-    return () => { document.removeEventListener("visibilitychange", ask); void lock?.release().catch(() => {}); };
+    window.addEventListener("pointerdown", onTouch);
+    return () => { document.removeEventListener("visibilitychange", ask); window.removeEventListener("pointerdown", onTouch); void lock?.release().catch(() => {}); };
   }, []);
 
   // Aberto no navegador (fora do app instalado): no primeiro toque pede tela cheia, quando o aparelho permite.
@@ -681,6 +693,7 @@ export function Kiosk({ paired, unitName, hours }: { paired: boolean; unitName: 
         )}
       </main>
       {screen.s === "home" && <Footer unit={unit} hours={hours} />}
+      <video ref={keepVideo} src="/totem/keepawake.mp4" muted playsInline loop preload="auto" aria-hidden className="pointer-events-none fixed left-0 top-0 h-px w-px opacity-[0.01]" />
 
       {warn !== null && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#000000cc] p-8">
