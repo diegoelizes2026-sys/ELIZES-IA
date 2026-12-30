@@ -70,7 +70,6 @@ const IDLE_MS = 90_000;
 const WARN_S = 15;
 /** Sem ninguém usando a tela inicial por este tempo, o totem passa as promoções (tela de descanso). */
 const ATTRACT_MS = 40_000;
-const SLIDE_MS = 7_000;
 
 function Big({ children, onClick, className = "", disabled }: { children: React.ReactNode; onClick?: () => void; className?: string; disabled?: boolean }) {
   return (
@@ -211,8 +210,11 @@ export function Kiosk({ paired, unitName, hours }: { paired: boolean; unitName: 
   // Tela de descanso: parado no Bem-vindo, passa as promoções cadastradas no painel. Um toque faz o efeito de água
   // e volta ao Bem-vindo. Sem promoções cadastradas, mostra a logo e os serviços com preço (dados do AppBarber).
   const [attract, setAttract] = useState(false);
-  const [slides, setSlides] = useState<{ id: string; title: string | null; src: string }[]>([]);
+  const [slides, setSlides] = useState<{ id: string; title: string | null; src: string; video: boolean; durationSec: number }[]>([]);
   const [slideIdx, setSlideIdx] = useState(0);
+  // Promoção que está saindo (desliza para a esquerda enquanto a nova entra pela direita).
+  const [slidePrev, setSlidePrev] = useState<number | null>(null);
+  const [slideTurn, setSlideTurn] = useState(0);
   const [splash, setSplash] = useState<{ x: number; y: number } | null>(null);
   useEffect(() => {
     if (screen.s !== "home" || attract) return;
@@ -222,7 +224,7 @@ export function Kiosk({ paired, unitName, hours }: { paired: boolean; unitName: 
       t = setTimeout(() => {
         // Parado há tempo e com versão antiga aberta: aproveita que ninguém está usando para atualizar.
         if (Date.now() - loadedAt.current > 15 * 60000) { window.location.reload(); return; }
-        void slidesAction().then((r) => { if (r.ok) { setSlides(r.data); setSlideIdx(0); } });
+        void slidesAction().then((r) => { if (r.ok) { setSlides(r.data); setSlideIdx(0); setSlidePrev(null); } });
         if (!catalog) void catalogAction().then((r) => { if (r.ok) setCatalog(r.data); });
         setAttract(true);
       }, ATTRACT_MS);
@@ -231,12 +233,18 @@ export function Kiosk({ paired, unitName, hours }: { paired: boolean; unitName: 
     window.addEventListener("pointerdown", arm);
     return () => { clearTimeout(t); window.removeEventListener("pointerdown", arm); };
   }, [screen.s, attract, catalog]);
+  const nextSlide = useCallback(() => {
+    if (slides.length < 2) return;
+    setSlideIdx((i) => { setSlidePrev(i); return (i + 1) % slides.length; });
+    setSlideTurn((t) => t + 1);
+  }, [slides.length]);
   useEffect(() => {
-    if (!attract || splash) return;
-    const n = Math.max(slides.length, 1);
-    const t = setInterval(() => setSlideIdx((i) => (i + 1) % n), SLIDE_MS);
-    return () => clearInterval(t);
-  }, [attract, slides.length, splash]);
+    if (!attract || splash || slides.length < 2) return;
+    const cur = slides[slideIdx % slides.length];
+    // Imagem: o tempo escolhido no painel. Vídeo: passa inteiro (troca no fim); este é só um limite de segurança.
+    const t = setTimeout(nextSlide, cur.video ? 120_000 : cur.durationSec * 1000);
+    return () => clearTimeout(t);
+  }, [attract, splash, slides, slideIdx, slideTurn, nextSlide]);
   // Transição líquida: a tela de promoções "vira água" — ondula (filtro de distorção) e abre a partir do dedo,
   // com a borda ondulada, revelando o Bem-vindo por baixo.
   const liqInner = useRef<HTMLDivElement>(null);
@@ -765,15 +773,32 @@ export function Kiosk({ paired, unitName, hours }: { paired: boolean; unitName: 
             </filter>
           </svg>
           <div ref={liqInner} className="absolute inset-0 bg-[#0b0b0d]">
-          {slides.length > 0 ? slides.map((sl, i) => (
-            // Arte inteira acima da barra "Toque para começar"; as sobras são preenchidas com a mesma arte desfocada.
-            <div key={sl.id} className={`absolute inset-0 transition-opacity duration-1000 ${i === slideIdx % slides.length ? "opacity-100" : "opacity-0"}`}>
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src={sl.src} alt="" aria-hidden className="absolute inset-0 h-full w-full scale-110 object-cover opacity-60 blur-2xl" />
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src={sl.src} alt={sl.title ?? "Promoção"} className={`absolute inset-x-0 top-0 h-[calc(100%-6.5rem-env(safe-area-inset-bottom))] w-full object-contain drop-shadow-[0_10px_40px_rgba(0,0,0,0.6)] ${i === slideIdx % slides.length ? "totem-kenburns" : ""}`} />
-            </div>
-          )) : (
+          {slides.length > 0 ? slides.map((sl, i) => {
+            const cur = i === slideIdx % slides.length;
+            const out = !cur && i === slidePrev;
+            if (!cur && !out) return null;
+            const fit = "absolute inset-x-0 top-0 h-[calc(100%-6.5rem-env(safe-area-inset-bottom))] w-full object-contain";
+            return (
+              // Arte inteira acima da barra "Toque para começar"; as sobras são preenchidas com a mesma arte desfocada.
+              // A nova promoção entra pela direita empurrando a anterior para a esquerda.
+              <div key={`${sl.id}-${cur ? slideTurn : "out"}`} className={`absolute inset-0 overflow-hidden bg-[#0b0b0d] ${slidePrev === null ? "" : cur ? "totem-slide-in" : "totem-slide-out"}`}>
+                {sl.video ? (
+                  <>
+                    <div aria-hidden className="absolute inset-0 bg-gradient-to-b from-[#1a1a1f] to-[#0b0b0d]" />
+                    <video src={sl.src} muted playsInline autoPlay={cur} preload="auto" loop={slides.length < 2}
+                      onEnded={cur ? nextSlide : undefined} onError={cur ? nextSlide : undefined} className={fit} />
+                  </>
+                ) : (
+                  <>
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img src={sl.src} alt="" aria-hidden className="absolute inset-0 h-full w-full scale-110 object-cover opacity-60 blur-2xl" />
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img src={sl.src} alt={sl.title ?? "Promoção"} className={`${fit} drop-shadow-[0_10px_40px_rgba(0,0,0,0.6)] ${cur ? "totem-kenburns" : ""}`} />
+                  </>
+                )}
+              </div>
+            );
+          }) : (
             <div className="absolute inset-0 flex flex-col items-center justify-center gap-10 bg-[url(/totem/bg-home.webp)] bg-cover bg-center px-10 text-center">
               <div aria-hidden className="absolute inset-0 bg-[#000000a6]" />
               {/* eslint-disable-next-line @next/next/no-img-element */}

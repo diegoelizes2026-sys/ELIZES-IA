@@ -85,3 +85,9 @@ html:has(.totem-root), body:has(.totem-root) { overscroll-behavior: none; }
 .totem-kenburns { animation: totem-kenburns 7s ease-out both; }
 .totem-water { animation: totem-water 0.75s ease-out both; }
 @media (prefers-reduced-motion: reduce) { .totem-kenburns, .totem-water { animation: none; } }
+/* Troca de promoção: a nova entra pela direita e empurra a anterior para a esquerda. */
+@keyframes totem-slide-in { from { transform: translateX(100%); } to { transform: translateX(0); } }
+@keyframes totem-slide-out { from { transform: translateX(0); } to { transform: translateX(-100%); } }
+.totem-slide-in { animation: totem-slide-in 0.9s cubic-bezier(0.65, 0, 0.35, 1) both; }
+.totem-slide-out { animation: totem-slide-out 0.9s cubic-bezier(0.65, 0, 0.35, 1) both; }
+@media (prefers-reduced-motion: reduce) { .totem-slide-in, .totem-slide-out { animation-duration: 0.01s; } }

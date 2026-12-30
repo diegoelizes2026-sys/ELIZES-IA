@@ -155,11 +155,21 @@ export async function recheckPaymentAction(_: ActionState, fd: FormData) {
 
 // ── Promoções do totem (tela de descanso) ─────────────────────────────────────
 const SLIDE_MAX_BYTES = 3 * 1024 * 1024;
+/** Vídeo vai junto no envio do formulário; a Vercel aceita no máximo 4,5 MB por envio. */
+const VIDEO_MAX_BYTES = 4 * 1024 * 1024;
+const DURATIONS = [5, 7, 10, 15, 20, 30] as const;
+function durationOf(fd: FormData) {
+  const n = Number(fd.get("durationSec") ?? 7);
+  if (!DURATIONS.includes(n as (typeof DURATIONS)[number])) throw new Error("Tempo inválido.");
+  return n;
+}
 /** Tipo real da imagem pelos primeiros bytes (não confia na extensão nem no tipo enviado pelo navegador). */
 function imageMime(b: Buffer): string | null {
   if (b.length > 3 && b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return "image/jpeg";
   if (b.length > 8 && b.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) return "image/png";
   if (b.length > 12 && b.subarray(0, 4).toString("ascii") === "RIFF" && b.subarray(8, 12).toString("ascii") === "WEBP") return "image/webp";
+  // MP4/MOV: caixa "ftyp" logo no começo.
+  if (b.length > 12 && b.subarray(4, 8).toString("ascii") === "ftyp") return b.subarray(8, 10).toString("ascii") === "qt" ? "video/quicktime" : "video/mp4";
   return null;
 }
 
@@ -167,16 +177,18 @@ export async function uploadSlideAction(_: ActionState, fd: FormData) {
   return run(async () => {
     const user = await assertUser("integrations.manage");
     const file = fd.get("image");
-    if (!(file instanceof File) || file.size === 0) throw new Error("Escolha a imagem da promoção.");
-    if (file.size > SLIDE_MAX_BYTES) throw new Error("Imagem muito grande (máximo 3 MB). Salve em JPG ou WebP menor.");
+    if (!(file instanceof File) || file.size === 0) throw new Error("Escolha a imagem ou o vídeo da promoção.");
+    if (file.size > VIDEO_MAX_BYTES) throw new Error("Arquivo muito grande (máximo 4 MB). Diminua o vídeo (ex.: 720p, até 20 s) ou salve a imagem em JPG.");
     const buf = Buffer.from(await file.arrayBuffer());
     const mime = imageMime(buf);
-    if (!mime) throw new Error("Formato não aceito. Use JPG, PNG ou WebP.");
+    if (!mime) throw new Error("Formato não aceito. Use imagem JPG, PNG ou WebP, ou vídeo MP4.");
+    if (mime.startsWith("image/") && file.size > SLIDE_MAX_BYTES) throw new Error("Imagem muito grande (máximo 3 MB). Salve em JPG ou WebP menor.");
+    const durationSec = durationOf(fd);
     const unitId = str(fd, "unitId") || null;
     if (unitId) await ownUnit(user.organizationId, unitId);
     const title = z.string().trim().max(80).optional().parse(fd.get("title") || undefined) || null;
     const last = await prisma.totemSlide.aggregate({ where: { organizationId: user.organizationId }, _max: { position: true } });
-    const slide = await prisma.totemSlide.create({ data: { organizationId: user.organizationId, unitId, title, mime, image: buf, position: (last._max.position ?? 0) + 1, createdById: user.id } });
+    const slide = await prisma.totemSlide.create({ data: { organizationId: user.organizationId, unitId, title, mime, image: buf, durationSec, position: (last._max.position ?? 0) + 1, createdById: user.id } });
     await audit({ type: "USUARIO", userId: user.id }, "totem.promocao.criar", "TotemSlide", slide.id, { titulo: title, unidade: unitId ?? "todas" }, unitId ?? undefined);
     return "Promoção adicionada. Ela aparece no totem quando ninguém estiver usando.";
   }, PATH);
@@ -205,5 +217,33 @@ export async function deleteSlideAction(_: ActionState, fd: FormData) {
     await prisma.totemSlide.delete({ where: { id: s.id } });
     await audit({ type: "USUARIO", userId: user.id }, "totem.promocao.apagar", "TotemSlide", s.id, { titulo: s.title }, s.unitId ?? undefined);
     return "Promoção apagada.";
+  }, PATH);
+}
+
+export async function setSlideDurationAction(_: ActionState, fd: FormData) {
+  return run(async () => {
+    const user = await assertUser("integrations.manage");
+    const s = await ownSlide(user.organizationId, str(fd, "id"));
+    const durationSec = durationOf(fd);
+    await prisma.totemSlide.update({ where: { id: s.id }, data: { durationSec } });
+    await audit({ type: "USUARIO", userId: user.id }, "totem.promocao.tempo", "TotemSlide", s.id, { segundos: durationSec });
+    return `Tempo alterado para ${durationSec} segundos.`;
+  }, PATH);
+}
+
+/** Troca a promoção de lugar com a vizinha (antes ou depois) na ordem de exibição. */
+export async function moveSlideAction(_: ActionState, fd: FormData) {
+  return run(async () => {
+    const user = await assertUser("integrations.manage");
+    const s = await ownSlide(user.organizationId, str(fd, "id"));
+    const dir = str(fd, "dir") === "up" ? -1 : 1;
+    const all = await prisma.totemSlide.findMany({ where: { organizationId: user.organizationId }, orderBy: [{ position: "asc" }, { createdAt: "asc" }], select: { id: true } });
+    const i = all.findIndex((x) => x.id === s.id);
+    const j = i + dir;
+    if (j < 0 || j >= all.length) return "Já está na ponta.";
+    [all[i], all[j]] = [all[j], all[i]];
+    await prisma.$transaction(all.map((x, k) => prisma.totemSlide.update({ where: { id: x.id }, data: { position: k + 1 } })));
+    await audit({ type: "USUARIO", userId: user.id }, "totem.promocao.ordem", "TotemSlide", s.id, { direcao: dir < 0 ? "antes" : "depois" });
+    return "Ordem alterada.";
   }, PATH);
 }

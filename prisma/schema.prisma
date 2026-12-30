@@ -930,7 +930,10 @@ model TotemSlide {
   unit           Unit?    @relation(fields: [unitId], references: [id])
   title          String?
   mime           String
+  /// Arquivo da promoção: imagem (JPG/PNG/WebP) ou vídeo MP4.
   image          Bytes
+  /// Segundos na tela (imagens). Vídeos passam inteiros.
+  durationSec    Int      @default(7)
   active         Boolean  @default(true)
   position       Int      @default(0)
   createdById    String?  @db.Uuid
